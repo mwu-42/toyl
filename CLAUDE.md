@@ -113,7 +113,8 @@ It's the v3 format Oyl's to-do store reads, grown:
   hours (`calendarZoom`) about the pointer or the pinch.
 - **Swipes rubber-band** (`AppModel.rubber`): free for 200 points, then harder, never past 360. Soft (110):
   right, in progress; left, a timer (or stop the one going). Hard (240): right, in progress and a timer; left,
-  delete. Rows have no timer button: the soft left swipe is it.
+  delete. A timer from a swipe asks its length first (`TimerChooser`, `AppModel.timerChooser`: 10m to 24h in a click,
+  minutes typed, a stopwatch; Return alone the usual). Rows have no timer button: the soft left swipe is it.
 - **The keys are the window's** (`AppModel.watchKeys`, a key watcher, not SwiftUI focus): whenever nothing's being
   typed, Return starts a new task (the caret in quick add; quick entry with the page hidden), a typed letter starts
   one, ↑ ↓ move (← → from column to column on a board), space shows the description, ⌫ deletes, Escape lets go. A click on a task (or ⌘E) edits its title,
@@ -272,6 +273,10 @@ It's the v3 format Oyl's to-do store reads, grown:
   calendars (floor meetings too); rundowns elsewhere still leave them out.
 - **Email**: only what needs doing comes in (`MailRules`: packages first, then action words; lists and newsletters
   only from .edu), flagged `source: "email"` with an `email` link. Rules before the on-device model.
+- **Handed over** (for an assistant the owner texts, Instinct, that can't reach toyl itself): a Google Calendar event
+  of the owner's titled "todo: …" (`CalendarBridge.importTodoEvents`), or an email whose subject is "todo: …" (or
+  "toyl:", "task:") from the owner's own address or one in `MailSettings.trusted` (`MailRules.handedOver`; settings ›
+  email, `toyl mail trust <address>`). The words are read as quick add reads them; mail never makes a list.
 - **No priorities.** What's pressing is what's due. Pins are the only way to lift something.
 - **No aims, no "takes"**: "by fri" is when it's due. A length from quick add (`~30m`) only sets the task's
   timer and calendar length; it isn't shown or edited. (`target` and `duration` stay in the file for Oyl and agents.)

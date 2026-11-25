@@ -99,6 +99,13 @@ enum AgentDocs {
         `toyl journal`) reads them, `update_journal_entry` changes or deletes one. In toyl.json: \
         `journal: [{id, day, text, importance, createdAt, updatedAt}]`.
 
+        ## Handing the owner a task from outside
+
+        An assistant that can't run toyl (one the owner texts) can still hand over a task, read as quick add reads it: \
+        put an event on the owner's Google Calendar titled `todo: buy milk fri #errand` (it comes in within minutes, the \
+        event left as it is), or email the owner with the subject `todo: buy milk fri #errand` (from the owner's own \
+        address, or one they've trusted with `toyl mail trust <address>`, once Gmail pulling is on).
+
         ## Pulling something in
 
         `pull_item` (or `toyl pull <words>`, or `/pull <words>` in quick add) finds the one thing the words describe and \

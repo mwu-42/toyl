@@ -428,6 +428,48 @@ enum KeysTry {
                 check("…and ⌘z brings it back", model.snap.journal.contains { $0.id == entry.id })
             }
             check("the journal's writer takes Return and typing", field("journal") != nil)
+            swipeTimer()
+        }
+
+        /// A soft swipe left opens a chooser for the timer's length; minutes typed there start one that long.
+        func swipeTimer() {
+            for timer in model.timers.timers { model.timers.stop(timer.id) }
+            model.place = .inbox
+            model.setView(.list, for: .inbox)
+            let id = model.store.add({ var x = TaskDraft(title: "time me"); x.listId = ListModel.inbox; return x }())
+            orderIn()
+            spin(0.5)
+            model.hoveredTask = id
+            func scroll(_ phase: Int64, _ dx: Int32) -> NSEvent? {
+                guard let made = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0, wheel2: dx, wheel3: 0) else { return nil }
+                made.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+                made.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
+                made.setIntegerValueField(.scrollWheelEventPointDeltaAxis2, value: Int64(dx))
+                return NSEvent(cgEvent: made)
+            }
+            if let began = scroll(1, 0) { _ = model.swiped(began) }
+            // Which way pulls it left, from a small first move.
+            for _ in 0..<2 { if let moved = scroll(2, 8) { _ = model.swiped(moved) } }
+            let step: Int32 = (model.swipe?.offset ?? 0) < 0 ? 30 : -30
+            for _ in 0..<6 { if let moved = scroll(2, step) { _ = model.swiped(moved) } }
+            let offset = model.swipe?.offset ?? 0
+            if let ended = scroll(4, 0) { _ = model.swiped(ended) }
+            spin(0.6)
+            check("a soft swipe left asks how long a timer", model.timerChooser == id && model.timers.timer(for: id) == nil,
+                  "offset \(offset) chooser \(String(describing: model.timerChooser))")
+            if let length = field("timer-length") {
+                length.takeKeys()
+                type("45")
+                enter()
+                spin(0.4)
+                let made = model.timers.timer(for: id)
+                check("…minutes typed there start a timer that long", made != nil && model.timerChooser == nil
+                      && abs((made.map { $0.remaining(at: Date()) } ?? 0) - 45 * 60) < 90, "\(String(describing: made))")
+            } else {
+                check("…its minutes field", false, "no field")
+            }
+            for timer in model.timers.timers { model.timers.stop(timer.id) }
+            window.orderOut(nil)
         }
 
         /// A task in a sublist: a click on its title, typing, then Return (or a click on another task)

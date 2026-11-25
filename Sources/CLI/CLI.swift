@@ -614,6 +614,19 @@ enum CLI {
             if settings.gmail { settings.lastPull = nil }
             settings.save()
             if settings.gmail, !GoogleAuth.allows(Gmail.scope) { print("gmail on. now: toyl google connect (to allow reading mail)") } else { print("gmail " + (settings.gmail ? "on" : "off")) }
+        case "trust", "untrust":
+            // Who can hand toyl a task by email ("todo: …" as the subject): toyl mail trust <address> · untrust <address>
+            var trusted = settings.trusted ?? []
+            if let address = words.first?.lowercased(), address.contains("@") {
+                if what == "trust" { if !trusted.contains(address) { trusted.append(address) } } else { trusted.removeAll { $0 == address } }
+                settings.trusted = trusted
+                settings.save()
+            } else if what == "untrust" {
+                throw Ops.Failure("toyl mail untrust <address>")
+            }
+            if args.has("json") { return print(Ops.text(["trusted": trusted])) }
+            print(trusted.isEmpty ? "only you can hand toyl a task by email (toyl mail trust <address> for another)"
+                  : "can hand toyl a task by email (“todo: …” as the subject): you, " + trusted.joined(separator: ", "))
         case "ask":
             settings.ask = try onOff()
             settings.save()
@@ -798,7 +811,7 @@ enum CLI {
 
           toyl                         what's on today
           toyl all|today|inbox|progress|ideas [filter]   (and upcoming, logbook)
-          toyl mail [pull [--dry-run]|gmail on|off|outlook client <id>|outlook connect|ask on|off]
+          toyl mail [pull [--dry-run]|gmail on|off|outlook client <id>|outlook connect|ask on|off|trust|untrust <address>]
           toyl merge <list> [into]        fold a list into another (the inbox, if none)
           toyl projects [list] · toyl project add|rm <list> <name> · toyl project from <task> · add/edit --project <name|none>
           toyl project nest <list> <name> --under <sublist|none> · project color <list> <name> --color #hex|none

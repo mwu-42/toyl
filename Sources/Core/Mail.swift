@@ -21,6 +21,9 @@ struct MailSettings: Codable, Equatable {
     var seen: [String] = []
     /// How far back the first pull looks.
     var days = 3
+    /// Who can hand toyl a task by email ("todo: …" as the subject), besides the owner's own address:
+    /// an assistant they text (Instinct, say) that sends mail. Lower case.
+    var trusted: [String]?
 
     static func load() -> MailSettings {
         guard let data = try? Data(contentsOf: Paths.mail), let settings = try? JSONDecoder.toyl.decode(MailSettings.self, from: data) else { return MailSettings() }
@@ -73,10 +76,21 @@ struct MailTask: Equatable {
     let message: MailMessage
     let title: String
     let due: String?
-    /// Why it came in: "package", "to do", or "apple intelligence".
+    /// Why it came in: "package", "to do", "apple intelligence", or "handed over" ("todo: …" from someone trusted).
     let why: String
+    /// Handed over: the subject's words read as quick add reads them (a day, a list, tags).
+    var handed: TaskDraft?
+
+    static func == (a: MailTask, b: MailTask) -> Bool { a.message == b.message && a.title == b.title && a.due == b.due && a.why == b.why }
 
     var draft: TaskDraft {
+        if var made = handed {
+            made.source = "email"
+            if made.notes.isEmpty { made.notes = "✉ " + (message.from.isEmpty ? message.address : message.from) }
+            made.email = MailLink(account: message.account, id: message.id, from: message.from.isEmpty ? message.address : message.from,
+                                  subject: message.subject, link: message.link)
+            return made
+        }
         var draft = TaskDraft(title: title)
         draft.listId = ListModel.inbox
         draft.due = due
@@ -93,6 +107,15 @@ struct MailTask: Equatable {
 /// The rules for what's important. Rules first (they're quick and sure); then, for mail the
 /// inbox itself flagged from a person, Apple's on-device model, if it's on.
 enum MailRules {
+    /// A task handed over by email: "todo: buy milk fri #errand" (or "toyl:", "task:") as the subject,
+    /// from the owner or someone they trust. The words after it.
+    static func handedOver(_ m: MailMessage, trusted: Set<String>) -> String? {
+        guard trusted.contains(m.address.lowercased()),
+              let words = first(#"^\s*(?:fwd?:\s*)?(?:toyl|todo|task)\s*[:\-–—]\s*(.+)$"#, m.subject)?.trimmingCharacters(in: .whitespaces),
+              !words.isEmpty else { return nil }
+        return words
+    }
+
     static func judge(_ m: MailMessage) -> MailTask? {
         let subject = m.subject.lowercased()
         let all = [m.from, m.address, m.subject, m.snippet].joined(separator: " ").lowercased()
@@ -234,12 +257,24 @@ enum MailPull {
             }
         }
         outcome.looked = messages.count
+        // Who can hand over a task: the owner's own address, and those they've said.
+        var trusted = Set((settings.trusted ?? []).map { $0.lowercased() })
+        if settings.gmail, GoogleAuth.allows(Gmail.scope), let own = try? await Gmail.ownAddress() { trusted.insert(own.lowercased()) }
         let seen = Set(settings.seen)
         let pulled = Set(snap.tasks.compactMap { $0.email.map { $0.account + ":" + $0.id } })
         let open = Set(snap.tasks.filter { !$0.done }.map { $0.title.lowercased() })
         for message in messages.sorted(by: { $0.received < $1.received }) where !seen.contains(message.key) && !pulled.contains(message.key) {
             outcome.seen.append(message.key)
-            var task = MailRules.judge(message)
+            var task: MailTask?
+            if let words = MailRules.handedOver(message, trusted: trusted) {
+                var draft = Quick.parse(words, lists: snap.lists, now: now, weekStart: snap.weekStart).draft(source: "email")
+                // Mail doesn't make lists.
+                draft.newListName = nil
+                if draft.listId == nil { draft.listId = ListModel.inbox }
+                task = MailTask(message: message, title: draft.title, due: draft.due, why: "handed over", handed: draft)
+            } else {
+                task = MailRules.judge(message)
+            }
             if task == nil, let ask, settings.ask, MailRules.worthAsking(message), let title = await ask(message) {
                 task = MailTask(message: message, title: title, due: MailRules.dueDay(in: message.subject + " " + message.snippet, received: message.received),
                                 why: "apple intelligence")
@@ -280,6 +315,16 @@ enum Gmail {
         } while page != nil && ids.count < 300
         return try await messages(ids.filter { !skip.contains("gmail:" + $0) })
     }
+
+    /// The signed-in account's own address (asked once a run).
+    static func ownAddress() async throws -> String? {
+        if let known = Held.own { return known }
+        let profile = try await get("users/me/profile", [:])
+        Held.own = profile["emailAddress"] as? String
+        return Held.own
+    }
+
+    private enum Held { nonisolated(unsafe) static var own: String? }
 
     /// Mail that the words find (as Gmail's own search does), the newest first: a few, from the last
     /// half year. For `/pull`.

@@ -61,6 +61,18 @@ final class MailBridge: ObservableObject {
         if on { outlook == .connected ? pull() : connectOutlook() }
     }
 
+    /// Who can hand toyl a task by email ("todo: …" as the subject), besides you.
+    func trust(_ address: String, _ on: Bool) {
+        let address = address.trimmingCharacters(in: .whitespaces).lowercased()
+        guard address.contains("@") else { return }
+        var fresh = MailSettings.load()
+        var trusted = fresh.trusted ?? []
+        if on { if !trusted.contains(address) { trusted.append(address) } } else { trusted.removeAll { $0 == address } }
+        fresh.trusted = trusted
+        fresh.save()
+        settings = fresh
+    }
+
     func setAsk(_ on: Bool) { change { $0.ask = on } }
 
     func saveOutlookClient(_ text: String) -> Bool {

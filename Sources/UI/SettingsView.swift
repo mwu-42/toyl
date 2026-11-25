@@ -168,7 +168,7 @@ struct SettingsView: View {
                 try Integrations.installCommand()
                 return "toyl is ready in new terminals."
             }
-            row("calendar.badge.plus", "instinct and muse", hint: "through google calendar") { EmptyView() }
+            row("calendar.badge.plus", "instinct and muse", hint: "a “todo: …” event on your calendar, or email") { EmptyView() }
             row("doc.text", "files for agents") {
                 Quiet(label: "toyl.md") { NSWorkspace.shared.open(Paths.markdown) }
                 Quiet(label: "agents.md") { AgentDocs.write(); NSWorkspace.shared.open(Paths.agents) }
@@ -289,6 +289,7 @@ struct MailSection: View {
     @ObservedObject var calendar: CalendarBridge
     @Local private var clientText = ""
     @Local private var bad = false
+    @Local private var trustText = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -296,6 +297,7 @@ struct MailSection: View {
             line("shippingbox", "packages, deadlines, things to do", hint: "the rest stays in your inbox") { EmptyView() }
             gmail
             outlook
+            handOff
             if OnDevice.isAvailable {
                 line("apple.intelligence", "ask apple intelligence too", hint: "for mail flagged important") {
                     Toggle("", isOn: Binding(get: { mail.settings.ask }, set: { mail.setAsk($0) })).toggleStyle(.switch).controlSize(.small).labelsHidden()
@@ -309,6 +311,30 @@ struct MailSection: View {
             if let said = mail.said {
                 Label(said, systemImage: "info.circle").font(Theme.small).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
             }
+        }
+    }
+
+    /// Tasks handed over by email: "todo: …" as the subject, from you or these (an assistant you text).
+    @ViewBuilder private var handOff: some View {
+        line("arrow.down.message", "“todo: …” from", hint: "you, and those added here") {
+            PlainField(text: $trustText, placeholder: "address", font: Theme.nsFont(14), onSubmit: {
+                mail.trust(trustText, true)
+                trustText = ""
+            })
+            .frame(width: 170, height: 18)
+        }
+        if let trusted = mail.settings.trusted, !trusted.isEmpty {
+            FlowRow(trusted) { address in
+                HStack(spacing: 3) {
+                    Text(address)
+                    Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.faint)
+                }
+                .font(Theme.font(13))
+                .padding(.horizontal, 7).padding(.vertical, 2)
+                .background(Capsule().fill(Theme.field))
+                .onTapGesture { mail.trust(address, false) }
+            }
+            .padding(.leading, 30)
         }
     }
 

@@ -55,6 +55,9 @@ struct TaskRow: View {
         }
         .onDisappear { if model.hoveredTask == task.id { model.hoveredTask = nil } }
         .onTapGesture(coordinateSpace: .global) { click(at: $0) }
+        // After a swipe left: how long a timer.
+        .popover(isPresented: Binding(get: { model.timerChooser == task.id }, set: { if !$0, model.timerChooser == task.id { model.timerChooser = nil } }),
+                 arrowEdge: .trailing) { TimerChooser(model: model, task: task) }
         .contextMenu { TaskMenu(model: model, ids: menuTargets) }
         .toylDrag(model, { "toyl:" + dragTargets.joined(separator: ",") }) {
             TaskDragPreview(title: model.display(task.title), count: dragTargets.count)
@@ -198,6 +201,55 @@ struct TimerChip: View {
         }
         .buttonStyle(.plain)
         .help(timer.isRunning ? "pause" : "carry on")
+    }
+}
+
+/// A timer's length, chosen after a swipe: the usual ones in a click, minutes typed ("45", "1h20"),
+/// or a stopwatch. Return with nothing typed starts the usual length.
+struct TimerChooser: View {
+    @ObservedObject var model: AppModel
+    let task: TaskModel
+    @Local private var typed = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                ForEach(TimerEngine.presets, id: \.self) { minutes in
+                    Button { start(Double(minutes)) } label: {
+                        Text(Format.minutes(minutes)).font(Theme.font(14)).foregroundStyle(Theme.ink)
+                            .padding(.horizontal, 9).padding(.vertical, 3)
+                            .background(Capsule().fill(Double(minutes) == model.timers.defaultMinutes ? Theme.selectionFocused : Theme.field))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            HStack(spacing: 12) {
+                HStack(spacing: 6) {
+                    Image(systemName: "keyboard").font(.system(size: 10.5)).foregroundStyle(Theme.faint)
+                    PlainField(text: $typed, placeholder: "minutes", font: Theme.nsFont(14.5), name: "timer-length", autofocus: true,
+                               onSubmit: startTyped, onEscape: { model.timerChooser = nil })
+                        .frame(width: 110, height: 18)
+                }
+                Quiet(label: "stopwatch", symbol: "stopwatch", size: 13) {
+                    model.timerChooser = nil
+                    model.timer(task, stopwatch: true)
+                }
+            }
+        }
+        .padding(14)
+    }
+
+    private func start(_ minutes: Double?) {
+        model.timerChooser = nil
+        model.timer(task, minutes: minutes)
+    }
+
+    /// What's typed, as a length ("45", "1h20", "90m"); nothing typed, the usual.
+    private func startTyped() {
+        let text = typed.trimmingCharacters(in: .whitespaces)
+        if text.isEmpty { return start(nil) }
+        guard let minutes = Ops.minutes(text).flatMap({ $0 }), minutes > 0 else { typed = ""; return }
+        start(Double(minutes))
     }
 }
 

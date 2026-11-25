@@ -141,6 +141,8 @@ final class AppModel: ObservableObject {
     @Published var addingTo: String?
     /// The task whose sublist is being added to, in its row (asked for: it isn't shown otherwise).
     @Published var addingSublist: String?
+    /// The task whose timer's being chosen, after a swipe left: its lengths, minutes typed, a stopwatch.
+    @Published var timerChooser: String?
     /// The task the pointer's over (for swiping it), and the swipe going on, if one is.
     var hoveredTask: String?
     /// The swipe going on: kept apart (in `swiping`), so a swipe redraws the rows, not the window.
@@ -1800,7 +1802,9 @@ final class AppModel: ObservableObject {
             withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) { swipe = nil }
             let running = timers.timer(for: track.id)
             if offset >= Self.swipeHardReach {
-                startInProgress(track.id)
+                // In progress, and a timer: its length chosen (as a soft swipe left).
+                if let task = snap.task(track.id), !isInProgress(task) { toggleInProgress(track.id) }
+                if timers.timer(for: track.id) == nil { timerChooser = track.id }
             } else if offset >= Self.swipeReach {
                 toggleInProgress(track.id)
             } else if offset > -Self.swipeHardReach {
@@ -1808,7 +1812,9 @@ final class AppModel: ObservableObject {
                     if let running {
                         withAnimation(.snappy(duration: 0.2)) { timers.stop(running.id) }
                     } else if let task = snap.task(track.id), !task.done {
-                        timer(task)
+                        // A timer, its length chosen: the usual ones, minutes typed, or a stopwatch.
+                        selection = [task.id]
+                        timerChooser = task.id
                     }
                 }
             } else {
