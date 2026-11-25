@@ -157,9 +157,19 @@ struct TaskGroup: Identifiable, Equatable {
     var projectId: String?
     /// 1 for a sublist's heading, 2 for one inside a sublist (a smaller heading, set in).
     var depth = 0
+    /// The heading it's under (a sublist's list, in all; the sublist one inside a sublist is in):
+    /// folded, that one hides this one too.
+    var parent: String?
+    /// A sublist shown under its list's heading (a place grouped by list): a subheading.
+    var underList = false
     var big: Bool { projectId != nil }
     /// A list's run by sublist (a sublist's, or those in none): a task joining it takes its sublist.
-    var bySublist: Bool { projectId != nil || id.hasPrefix("loose:") }
+    var bySublist: Bool { projectId != nil || id.hasPrefix("loose:") || underList || splitList }
+    /// A list's heading with its sublists under it: its own tasks are those in no sublist.
+    var splitList = false
+    /// How many steps it's set in: one for each heading it's under that's shown with it (a list's
+    /// sublist in all; one inside a sublist), the list's own sublists flush in its view.
+    var level: Int { underList ? depth : max(depth - 1, 0) }
 }
 
 /// What each place holds, in what order, under what headings.
@@ -284,8 +294,10 @@ enum Views {
     // MARK: - headings
 
     /// `keepEmpty`: lists with nothing in them still get their heading (in all, unfiltered).
+    /// `sublists`: grouped by list, each list's sublists are headings under its own (the window's
+    /// way; the command line and the phone keep a list's tasks together).
     static func groups(_ tasks: [TaskModel], place: Place, mode: GroupMode, sort: SortMode, snap: Snapshot, now: Date = Date(),
-                       keepEmpty: Bool = false) -> [TaskGroup] {
+                       keepEmpty: Bool = false, sublists: Bool = false) -> [TaskGroup] {
         let today = Day.today(now)
         if place == .inProgress, mode == .none {
             // The ones with a timer going first, then the rest, each as the sort says.
@@ -329,7 +341,7 @@ enum Views {
             case .list(let id): listId = id
             case .inbox: listId = ListModel.inbox
             case .ideas: listId = ListModel.dump
-            default: return groups(tasks, place: place, mode: .list, sort: sort, snap: snap, now: now)
+            default: return groups(tasks, place: place, mode: .list, sort: sort, snap: snap, now: now, sublists: sublists)
             }
             guard let list = snap.list(listId) else { return [] }
             let showHeadings = list.sections.count > 1
@@ -344,7 +356,7 @@ enum Views {
             switch place {
             case .list(let id): listId = id
             case .inbox: listId = ListModel.inbox
-            default: return groups(tasks, place: place, mode: .list, sort: sort, snap: snap, now: now, keepEmpty: keepEmpty)
+            default: return groups(tasks, place: place, mode: .list, sort: sort, snap: snap, now: now, keepEmpty: keepEmpty, sublists: sublists)
             }
             guard let list = snap.list(listId) else { return [] }
             let known = Set(list.projects.map(\.id))
@@ -354,15 +366,37 @@ enum Views {
                 + list.projectTree.map { item in
                     TaskGroup(id: "project:" + item.project.id, title: item.project.name,
                               tasks: sorted(tasks.filter { $0.project == item.project.id }, by: sort, now: now),
-                              listId: listId, sectionId: list.firstSection, projectId: item.project.id, depth: item.depth)
+                              listId: listId, sectionId: list.firstSection, projectId: item.project.id, depth: item.depth,
+                              parent: item.project.parent.map { "project:" + $0 })
                 }
         case .list:
             let order = snap.sidebarOrder
-            return order.compactMap { list in
+            return order.flatMap { list -> [TaskGroup] in
                 let inList = tasks.filter { $0.listId == list.id }
-                guard !inList.isEmpty || (keepEmpty && !list.isDump && !list.archived) else { return nil }
-                return TaskGroup(id: "list:" + list.id, title: list.displayName, tasks: sorted(inList, by: sort, now: now),
-                                 listId: list.id, sectionId: list.firstSection)
+                guard !inList.isEmpty || (keepEmpty && !list.isDump && !list.archived) else { return [] }
+                guard sublists, !list.projects.isEmpty else {
+                    return [TaskGroup(id: "list:" + list.id, title: list.displayName, tasks: sorted(inList, by: sort, now: now),
+                                      listId: list.id, sectionId: list.firstSection)]
+                }
+                // The list's heading over the tasks in no sublist, then each sublist under it (those
+                // inside one under that one): all of them in all, else only those with something here.
+                let known = Set(list.projects.map(\.id))
+                var head = TaskGroup(id: "list:" + list.id, title: list.displayName,
+                                     tasks: sorted(inList.filter { $0.project.map { !known.contains($0) } ?? true }, by: sort, now: now),
+                                     listId: list.id, sectionId: list.firstSection)
+                head.splitList = true
+                var under = list.projectTree.map { item in
+                    TaskGroup(id: "project:" + item.project.id, title: item.project.name,
+                              tasks: sorted(inList.filter { $0.project == item.project.id }, by: sort, now: now),
+                              listId: list.id, sectionId: list.firstSection, projectId: item.project.id, depth: item.depth,
+                              parent: item.project.parent.map { "project:" + $0 } ?? head.id, underList: true)
+                }
+                if !keepEmpty {
+                    // A sublist with nothing here goes, unless one inside it has something.
+                    let holding = Set(under.filter { !$0.tasks.isEmpty }.compactMap(\.parent))
+                    under.removeAll { $0.tasks.isEmpty && !holding.contains($0.id) }
+                }
+                return [head] + under
             }
         case .tag:
             var out: [TaskGroup] = []

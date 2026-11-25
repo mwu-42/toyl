@@ -193,6 +193,48 @@ final class AppModel: ObservableObject {
     /// so there's always a heading to open it again.
     func isFolded(_ group: TaskGroup) -> Bool { (onBoard || group.title != nil) && folded.contains(foldKey(group)) }
 
+    /// Under a folded heading (its list's, or the sublist it's inside): its own heading's hidden too.
+    func isTucked(_ group: TaskGroup) -> Bool {
+        var parent = group.parent
+        var seen: Set<String> = []
+        while let id = parent, seen.insert(id).inserted, let above = groups.first(where: { $0.id == id }) {
+            if isFolded(above) { return true }
+            parent = above.parent
+        }
+        return false
+    }
+
+    /// Its tasks not shown: folded, or under a folded heading.
+    func isShut(_ group: TaskGroup) -> Bool { isFolded(group) || isTucked(group) }
+
+    /// The headings under this one (and under those), in order.
+    func inside(_ group: TaskGroup) -> [TaskGroup] {
+        var ids: Set<String> = [group.id]
+        return groups.filter { other in
+            guard let parent = other.parent, ids.contains(parent) else { return false }
+            ids.insert(other.id)
+            return true
+        }
+    }
+
+    /// On a board: each column (a heading with none over it) and the headings shown inside it.
+    var boardColumns: [(head: TaskGroup, inside: [TaskGroup])] {
+        var out: [(head: TaskGroup, inside: [TaskGroup])] = []
+        for group in groups {
+            if group.parent != nil, let last = out.indices.last, out[last].head.id == group.parent || out[last].inside.contains(where: { $0.id == group.parent }) {
+                out[last].inside.append(group)
+            } else {
+                out.append((group, []))
+            }
+        }
+        return out
+    }
+
+    /// A board's column's tasks as shown, its heading's then those inside it.
+    func shownTasks(of column: (head: TaskGroup, inside: [TaskGroup])) -> [TaskModel] {
+        ([column.head] + column.inside).filter { !isShut($0) }.flatMap(\.tasks)
+    }
+
     func fold(_ group: TaskGroup) {
         let id = foldKey(group)
         // At once, not animated: rows put back with a transition in the lazy list could stay unseen.
@@ -204,7 +246,8 @@ final class AppModel: ObservableObject {
             } else {
                 folded.insert(id)
                 // What's folded away can't stay selected (⌫ would delete what can't be seen).
-                if let hidden = groups.first(where: { $0.id == group.id })?.tasks.map(\.id), !hidden.isEmpty {
+                if let shut = groups.first(where: { $0.id == group.id }),
+                   case let hidden = ([shut] + inside(shut)).flatMap(\.tasks).map(\.id), !hidden.isEmpty {
                     selection.subtract(hidden)
                     if let anchor, hidden.contains(anchor) { self.anchor = nil }
                     if let editing, hidden.contains(editing) { self.editing = nil }
@@ -346,7 +389,7 @@ final class AppModel: ObservableObject {
         if let kept = groupsKept, kept.key == key { return kept.groups }
         let tasks = Views.tasks(for: place, in: snap, query: query, showDone: showDone, now: now)
         var made = Views.groups(tasks, place: place, mode: groupMode(place), sort: sortMode(place), snap: snap, now: now,
-                                keepEmpty: place == .anytime && query == nil)
+                                keepEmpty: place == .anytime && query == nil, sublists: true)
         // Done ones shown (not in done, where they all are): on a board, at the foot of each
         // column; in a list, together under "done" at the bottom, the latest first.
         if showDone, place != .logbook {
@@ -360,9 +403,16 @@ final class AppModel: ObservableObject {
                 if !board, open.isEmpty { emptied.insert(made[index].id) }
                 done += finished
             }
-            // A heading left with nothing goes (not all's lists, sublists, or the one a list starts with).
+            // A heading left with nothing goes (not all's lists, a list's own sublists, or the one a
+            // list starts with), unless one under it still has something.
             let keepsEmpty = place == .anytime && query == nil
-            made.removeAll { emptied.contains($0.id) && !keepsEmpty && !$0.big && !$0.id.hasPrefix("loose:") }
+            var holding: Set<String> = []
+            for index in made.indices.reversed() {
+                let group = made[index]
+                let goes = emptied.contains(group.id) && !keepsEmpty && !(group.big && !group.underList) && !group.id.hasPrefix("loose:")
+                    && !holding.contains(group.id)
+                if goes { made.remove(at: index) } else if let parent = group.parent { holding.insert(parent) }
+            }
             if !board, !done.isEmpty {
                 let latest = done.sorted { ($0.doneAt ?? $0.createdAt, $0.id) > ($1.doneAt ?? $1.createdAt, $1.id) }
                 made.append(TaskGroup(id: "done", title: "done", tasks: latest))
@@ -374,7 +424,7 @@ final class AppModel: ObservableObject {
     private var groupsKept: (key: String, groups: [TaskGroup])?
 
     /// The tasks shown, in order (none of a folded heading's).
-    var visible: [TaskModel] { groups.filter { !isFolded($0) }.flatMap(\.tasks) }
+    var visible: [TaskModel] { groups.filter { !isShut($0) }.flatMap(\.tasks) }
 
     var selectedTasks: [TaskModel] { selection.compactMap { snap.task($0) } }
     var selectedTask: TaskModel? { selection.count == 1 ? snap.task(selection.first!) : nil }
@@ -733,7 +783,7 @@ final class AppModel: ObservableObject {
     /// On a board, the tasks of the column this one's in (↑ ↓ keep to it).
     func columnTasks(of id: String) -> [TaskModel]? {
         guard onBoard else { return nil }
-        return groups.first { !isFolded($0) && $0.tasks.contains { $0.id == id } }?.tasks
+        return boardColumns.map(shownTasks).first { $0.contains { $0.id == id } }
     }
 
     func moveSelection(_ delta: Int, extend: Bool = false) {
@@ -753,15 +803,15 @@ final class AppModel: ObservableObject {
     /// On a board, ← →: the task as far down the next column over (one with tasks showing), or the
     /// first column's first task if nothing's selected.
     func moveColumn(_ delta: Int) {
-        let columns = groups.filter { !isFolded($0) && !$0.tasks.isEmpty }
+        let columns = boardColumns.map(shownTasks).filter { !$0.isEmpty }
         guard !columns.isEmpty else { return }
-        guard !selection.isEmpty, let anchor, let at = columns.firstIndex(where: { $0.tasks.contains { $0.id == anchor } }),
-              let row = columns[at].tasks.firstIndex(where: { $0.id == anchor }) else {
+        guard !selection.isEmpty, let anchor, let at = columns.firstIndex(where: { $0.contains { $0.id == anchor } }),
+              let row = columns[at].firstIndex(where: { $0.id == anchor }) else {
             return moveSelection(1)
         }
         let next = min(max(at + delta, 0), columns.count - 1)
         guard next != at else { return }
-        let id = columns[next].tasks[min(row, columns[next].tasks.count - 1)].id
+        let id = columns[next][min(row, columns[next].count - 1)].id
         selection = [id]
         self.anchor = id
         editing = nil
@@ -1659,9 +1709,11 @@ final class AppModel: ObservableObject {
             let double = event.type == .leftMouseDown && event.clickCount == 2
             let taken = MainActor.assumeIsolated {
                 DropLine.shared.settle()
+                if event.type == .leftMouseDown, event.clickCount <= 1 { self.editingBeforeClicks = self.editing }
                 // A double-click on a task (its first click began changing its title) with the calendar
                 // open: the calendar shows the day it's due. Without the calendar (or a day), the title's typed in.
-                if double, self.showCalendar, let id = self.hoveredTask, self.editing == id,
+                // A title already open when the clicks began keeps them: the double-click selects a word.
+                if double, self.showCalendar, let id = self.hoveredTask, self.editing == id, self.editingBeforeClicks != id,
                    let due = self.snap.task(id)?.due {
                     self.editing = nil
                     self.selection = [id]
@@ -1682,6 +1734,8 @@ final class AppModel: ObservableObject {
         }
     }
     private var clickWatch: Any?
+    /// The title being typed in when this run of clicks began (its first click).
+    private var editingBeforeClicks: String?
 
     /// A click off the title being changed stops changing it.
     private func clickedOff(_ event: NSEvent, in window: NSWindow) {

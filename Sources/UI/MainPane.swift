@@ -422,7 +422,8 @@ struct TaskListView: View {
                     if model.place == .today, model.calendar.showEvents {
                         EventsStrip(events: model.calendar.events(on: today), now: now)
                     }
-                    ForEach(groups) { group in
+                    // (Under a folded heading, a heading's hidden too, its tasks with it.)
+                    ForEach(groups.filter { !model.isTucked($0) }) { group in
                         if group.title != nil || group.day != nil && model.place == .upcoming {
                             GroupHeading(model: model, group: group)
                         }
@@ -436,14 +437,14 @@ struct TaskListView: View {
                             EventsStrip(events: model.calendar.events(on: day), now: now, compact: true)
                         }
                         ForEach(model.isFolded(group) ? [] : group.tasks) { task in
-                            // Inside a sublist's sublist: set in under its heading.
+                            // Under a subheading (a list's sublist in all, one inside a sublist): set in with it.
                             TaskRow(model: model, task: task, group: group, now: now).id(task.id)
-                                .padding(.leading, group.depth == 2 ? 22 : 0)
+                                .padding(.leading, CGFloat(group.level) * GroupHeading.step)
                                 .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity),
                                                         removal: .opacity.combined(with: .scale(scale: 0.97, anchor: .leading))))
                         }
                     }
-                    if groups.allSatisfy({ $0.tasks.isEmpty }), !groups.contains(where: \.big) { EmptyPlace(model: model) }
+                    if groups.allSatisfy({ $0.tasks.isEmpty }), !groups.contains(where: { $0.big && !$0.underList }) { EmptyPlace(model: model) }
                     if let list = listShown {
                         Quiet(label: "new sublist", symbol: "folder.badge.plus", size: 13.5) { model.newProject(in: list) }
                             .padding(.horizontal, 12)
@@ -480,6 +481,12 @@ struct GroupHeading: View {
     @ObservedObject var model: AppModel
     let group: TaskGroup
     var column = false
+    /// Under a column's heading on a board (a sublist there): a subheading, set in a little.
+    var inColumn = false
+    /// How far in each heading it's under sets it, in the list.
+    static let step: CGFloat = 22
+    /// The same on a board, inside a column.
+    static let columnStep: CGFloat = 12
     @Local private var targeted = false
     @Local private var renaming = false
     @Local private var hovering = false
@@ -493,9 +500,18 @@ struct GroupHeading: View {
     /// A click on the line adds a task under it (a list's, a project's, a day's).
     private var adds: Bool { model.place != .logbook && (group.listId != nil || group.day != nil) }
 
-    private var big: Bool { group.big && !column }
-    /// Inside another sublist: a smaller heading, set in.
-    private var inner: Bool { group.depth == 2 && !column }
+    /// A subheading: a list's sublist in all (its list's heading over it), or one inside a board's column.
+    private var sub: Bool { !column && (group.underList || inColumn) }
+    private var big: Bool { group.big && !column && !sub }
+    /// Inside another sublist, in the list's own view: a smaller heading, set in.
+    private var inner: Bool { group.depth == 2 && !column && !sub }
+    /// How far it's set in.
+    private var indent: CGFloat {
+        if column { return 0 }
+        if inColumn { return CGFloat(group.underList ? group.depth : group.depth - 1) * Self.columnStep }
+        return CGFloat(group.level) * Self.step
+    }
+    private var size: CGFloat { sub ? 14 : inner ? 17 : big ? 21 : column ? 15.5 : 15 }
 
     /// Its name can be changed: a project's, or a list's that isn't one of toyl's own.
     private var renamable: Bool { group.big || headsList.flatMap({ model.snap.list($0) })?.isSpecial == false }
@@ -509,14 +525,19 @@ struct GroupHeading: View {
         let renamingNow = renamingNow
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             if model.isFolded(group) {
+                // A click on it opens the heading again (as one on the name does).
                 Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.faint)
+                    .frame(width: 14, height: 18)
+                    .contentShape(Rectangle())
+                    .onTapGesture { model.fold(group) }
+                    .help("open")
                     .transition(.opacity)
             }
-            if big {
-                Image(systemName: "folder").font(.system(size: inner ? 12 : 14)).foregroundStyle(sublistColor ?? Theme.accent)
+            if group.big {
+                Image(systemName: "folder").font(.system(size: sub ? 11.5 : inner ? 12 : 14)).foregroundStyle(sublistColor ?? Theme.accent)
             }
             Text(group.title.map(model.display) ?? "")
-                .font(Theme.font(inner ? 17 : big ? 21 : column ? 15.5 : 15, bold: true))
+                .font(Theme.font(size, bold: true))
                 .lineLimit(column ? 1 : nil)
                 .foregroundStyle(Theme.ink)
                 // A click on the name folds its tasks away (or back); a double-click changes it.
@@ -535,17 +556,18 @@ struct GroupHeading: View {
             }
             Spacer()
             if group.isLate, !group.tasks.isEmpty { LateMenu(model: model, ids: group.tasks.map(\.id)) }
-            // What's still to do (all of them under "done", and in done).
-            let count = group.id == "done" || model.place == .logbook ? group.tasks.count : group.tasks.filter { !$0.done }.count
+            // What's still to do (all of them under "done", and in done), the headings under it's too.
+            let under = group.title == nil ? group.tasks : ([group] + model.inside(group)).flatMap(\.tasks)
+            let count = group.id == "done" || model.place == .logbook ? under.count : under.filter { !$0.done }.count
             Text("\(count)").font(Theme.font(12.5)).foregroundStyle(Theme.faint).opacity(count == 0 ? 0 : 1)
         }
         .padding(.horizontal, 12)
-        .padding(.leading, inner ? 22 : 0)
-        .padding(.top, column ? 4 : inner ? 18 : big ? 30 : 20)
-        .padding(.bottom, big ? 8 : 6)
+        .padding(.leading, indent)
+        .padding(.top, column ? 4 : sub ? 12 : inner ? 18 : big ? 30 : 20)
+        .padding(.bottom, big ? 8 : sub ? 5 : 6)
         .overlay(alignment: .bottom) {
-            Rectangle().fill(targeted ? Theme.accent : hovering && adds ? Theme.faint.opacity(0.6) : Theme.rule)
-                .frame(height: targeted ? 2 : 1).padding(.horizontal, 10).padding(.leading, inner ? 22 : 0)
+            Rectangle().fill(targeted ? Theme.accent : hovering && adds ? Theme.faint.opacity(0.6) : sub ? Theme.rule.opacity(0.6) : Theme.rule)
+                .frame(height: targeted ? 2 : 1).padding(.horizontal, 10).padding(.leading, indent)
         }
         .contentShape(Rectangle())
         .onHover { inside in withAnimation(.easeOut(duration: 0.12)) { hovering = inside } }
@@ -602,7 +624,7 @@ struct GroupHeading: View {
 
     @ViewBuilder private var renameField: some View {
         if let project = group.projectId, let list = group.listId {
-            RenameField(name: group.title ?? "", font: Theme.nsFont(column ? 15.5 : inner ? 17 : 21, bold: true)) { name in model.renameProject(project, in: list, to: name) } done: {
+            RenameField(name: group.title ?? "", font: Theme.nsFont(size, bold: true)) { name in model.renameProject(project, in: list, to: name) } done: {
                 renaming = false
                 if model.renaming == "project:" + project { model.renaming = nil }
             }

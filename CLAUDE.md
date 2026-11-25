@@ -149,8 +149,10 @@ It's the v3 format Oyl's to-do store reads, grown:
   and the field sits on their baseline, so nothing moves or changes height. Never swap a `Text` for a field, and
   never give an in-place field a height of its own. `__keys` checks this pixel by pixel.
 - **A heading's line adds a task** (`GroupHeading`): a click anywhere on it opens the + line under it. A click on
-  the name folds its tasks away or back (`AppModel.folded`, kept across launches, a › when shut); a double-click on
-  the name renames it (a single click there waits a moment to be sure). No + button on the right.
+  the name folds its tasks away or back (`AppModel.folded`, kept across launches, a › when shut, and a click on the ›
+  opens it too); a double-click on the name renames it (a single click there waits a moment to be sure). No + button
+  on the right. Folded, a heading hides the headings under it too (`TaskGroup.parent`, `AppModel.isTucked`/`isShut`):
+  a list's sublists in all, a sublist's own.
 - **Quick add shorthand** (`Shorthand` in Quick.swift): `td`, `tmr`, `yd`, `nw`, `nm`, `eod`, `eow`, `eom`, `wknd`,
   `nxt`, `in 3d/2w/3mo`, said in full before tod's reading (yesterday is toyl's own). Two-letter ones only in lower
   case. `Quick.marks` finds the words read (the line minus the title, word by word) and `PlainField(marks:)`
@@ -208,7 +210,8 @@ It's the v3 format Oyl's to-do store reads, grown:
   naming the place ("canvas", "calendar", "email") looks only there. It must fit most of the words; one already
   here is shown, not added again.
 - **A double-click on a task** with the calendar open shows the day it's due there (`clickWatch`: the first click
-  began changing its title, the second is caught); without the calendar, the title's typed in as usual.
+  began changing its title, the second is caught); without the calendar, the title's typed in as usual. A title
+  already open when the clicks began keeps them (`editingBeforeClicks`): the double-click selects a word.
 - **Right-click while a title's typed in** gives the same three things as the row (`PlainField(menu:)`,
   `InkField.textView(_:menu:for:at:)`, `AppModel.taskMenuItems`), not the text's own menu.
 - **A title's written only if it was typed in** (`TitleEditor.touched`, `TaskDetail.titleTouched`): one changed in
@@ -218,7 +221,9 @@ It's the v3 format Oyl's to-do store reads, grown:
 - **Checked off**, a task's subtasks are done too, and it leaves "in progress" (`Doc.setDone`).
 - **Sublists inside sublists** (`ProjectModel.parent`, `ListModel.projectTree`, `Doc.nestProject`): one deep, so a
   list nests three times (a list, a sublist, one inside it). A sublist inside another has a smaller heading, set in,
-  its tasks set in too. Drag a sublist's heading onto the middle of another to put it inside (`columnDrop(nests:)`:
+  its tasks set in too. Grouped by list (all, tags, filters), a list's sublists are subheadings under its heading
+  (`Views.groups(sublists: true)`, the window only: `TaskGroup.underList`, set in a step a level, the list's own
+  tasks first); all shows every sublist, other places only those with something in them. Drag a sublist's heading onto the middle of another to put it inside (`columnDrop(nests:)`:
   the middle third is inside, the thirds above and below are before and after); beside one, it goes to that one's level.
 - **Lists dragged onto lists** (the sidebar, all's headings, or a sublist's heading): the list becomes a sublist of
   the other (`Doc.foldList`, `AppModel.foldList`): its tasks go along, its own sublists inside the new one, its color
@@ -237,7 +242,8 @@ It's the v3 format Oyl's to-do store reads, grown:
 - **Kanban** (`ViewMode`, `AppModel.viewMode`/`setView`, kept per place in `views`; the header's column icon, view ›
   kanban, ⌥⌘K, the view menu's picker): a place's headings side by side as columns (`KanbanBoard`, `KanbanColumn`),
   288 wide, the board scrolling sideways and each column on its own. A list's columns are its sublists, "no sublist"
-  first, then a "new sublist" column; all's are the lists; grouped by day, the days. Headings the list leaves out
+  first, then a "new sublist" column (a sublist inside one is a subheading in that one's column); all's are the lists,
+  each list's sublists subheadings in its column (`AppModel.boardColumns`, `KanbanColumn(inside:)`); grouped by day, the days. Headings the list leaves out
   ("no sublist", "today") are named on a board, and fold there only (`AppModel.foldKey`/`isFolded`: a place's own
   headings fold for that place alone). **No boxes**: rows are the list's
   own `TaskRow`s under a `GroupHeading(column: true)`. Tasks drop on a column's heading or its foot to join it (that

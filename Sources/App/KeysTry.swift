@@ -549,6 +549,32 @@ enum KeysTry {
                 spin(0.4)
                 check("a double-click on a task, the calendar open: its day shows there", model.shownDay == day && model.editing == nil,
                       "\(model.shownDay) \(String(describing: model.editing))")
+                // The title already open: a double-click selects a word, the calendar stays where it is.
+                model.showDay(Day.today())
+                model.editing = a
+                spin(0.5)
+                // (On its first word: the point above is past the words' end.)
+                let word = NSPoint(x: point.x - 488, y: point.y)
+                func mouse(_ type: NSEvent.EventType, _ count: Int) -> NSEvent? {
+                    NSEvent.mouseEvent(with: type, location: word, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                       windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: 1)
+                }
+                for (count, type) in [(1, NSEvent.EventType.leftMouseDown), (1, .leftMouseUp), (2, .leftMouseDown), (2, .leftMouseUp)] {
+                    if let event = mouse(type, count) { NSApp.sendEvent(event) }
+                    spin(0.15)
+                }
+                spin(0.4)
+                check("a double-click in a title being typed: the calendar stays, the title stays open", model.shownDay == Day.today() && model.editing == a,
+                      "\(model.shownDay) \(String(describing: model.editing))")
+                // (Off screen the window hands clicks to the list, not the field: the text's given them itself.)
+                if let editor = field("title")?.currentEditor() as? NSTextView, let down = mouse(.leftMouseDown, 2), let up = mouse(.leftMouseUp, 2) {
+                    NSApp.postEvent(up, atStart: false)
+                    editor.mouseDown(with: down)
+                    spin(0.2)
+                    check("…and the double-click selects a word", editor.selectedRange().length > 0, "\(editor.selectedRange())")
+                }
+                escape()
+                spin(0.3)
             }
             model.showCalendar = false
             escape()
@@ -646,6 +672,48 @@ enum KeysTry {
             spin(0.3)
             check("folding a heading lets go of what's under it", !model.selection.contains(a) && model.anchor != a)
             if let firstHeading { model.fold(firstHeading) }
+            // A sublist inside "first": folding "first" hides it too, heading and all; opened, all's back.
+            let inner = model.newProject(in: list, name: "inner", rename: false, navigate: false)
+            model.nestProject(inner, in: list, under: first)
+            let deep = add("deep one", inner)
+            spin(0.3)
+            if let outer = model.groups.first(where: { $0.projectId == first }), let nested = model.groups.first(where: { $0.projectId == inner }) {
+                check("a sublist inside one sits under it", nested.parent == outer.id && nested.depth == 2, "\(String(describing: nested.parent))")
+                model.fold(outer)
+                spin(0.3)
+                check("…folding the outer one hides the inner one's heading and tasks", model.isTucked(nested) && !model.visible.contains { $0.id == deep })
+                model.fold(outer)
+                spin(0.3)
+                check("…and opening it brings them back", !model.isTucked(nested) && model.visible.contains { $0.id == deep } && model.visible.contains { $0.id == a })
+            }
+            // In all, the list's sublists are subheadings under its heading; folded, it hides them all.
+            model.place = .anytime
+            spin(0.4)
+            if let head = model.groups.first(where: { $0.id == "list:" + list }) {
+                let under = model.inside(head).map(\.id)
+                check("all: a list's sublists are subheadings under it", under == ["project:" + first, "project:" + inner, "project:" + second]
+                      && head.tasks.map(\.id) == [b], "\(under) \(head.tasks.map(\.title))")
+                model.fold(head)
+                spin(0.3)
+                check("…folding the list hides its sublists too", !model.visible.contains { [a, b, deep].contains($0.id) } && model.inside(head).allSatisfy(model.isTucked))
+                model.fold(head)
+                spin(0.3)
+                check("…and opening it brings every one back", [a, b, deep].allSatisfy { id in model.visible.contains { $0.id == id } })
+                model.setView(.kanban, for: model.place)
+                spin(0.3)
+                let column = model.boardColumns.first { $0.head.id == head.id }
+                check("all's board: the sublists are subheadings in the list's column, not columns",
+                      column?.inside.map(\.id) == under && !model.boardColumns.contains { $0.head.id.hasPrefix("project:") }, "\(model.boardColumns.map(\.head.id))")
+                model.setView(.list, for: model.place)
+            }
+            model.place = .list(list)
+            model.setView(.kanban, for: model.place)
+            spin(0.3)
+            check("a list's board: the sublist inside one is a subheading in its column",
+                  model.boardColumns.first { $0.head.projectId == first }?.inside.map(\.projectId) == [inner], "\(model.boardColumns.map { ($0.head.id, $0.inside.map(\.id)) })")
+            model.setView(.list, for: model.place)
+            model.store.change("x") { $0.deleteTask(deep) }
+            spin(0.3)
             model.selection = [a]
             model.deleteSelected()
             spin(0.3)
@@ -1142,6 +1210,16 @@ enum KeysTry {
             let shut = group.map { model.isFolded($0) } ?? false
             check("…a single click on the name folds it, adding nothing", shut && model.addingTo == nil,
                   "\(shut) \(String(describing: model.addingTo))")
+            // The › that shows before the folder (where the folder was, the name pushed along).
+            click(1, at: NSPoint(x: name.x - 25, y: name.y))
+            spin(0.6)
+            check("…a click on its › opens it again, adding nothing", group.map { !model.isFolded($0) } ?? false && model.addingTo == nil,
+                  "\(model.folded) \(String(describing: model.addingTo))")
+            if let group, model.isFolded(group) { model.fold(group) }
+            model.addingTo = nil
+            spin(0.3)
+            if let group { model.fold(group) }
+            spin(0.3)
             if let group { model.fold(group) }
             spin(0.3)
             check("…and folding again opens it", group.map { !model.isFolded($0) } ?? false, "\(model.folded)")
