@@ -242,6 +242,8 @@ enum Actions {
                         ?? doc.addProject(to: list, name: projectName, id: newProject))
                 }
             }
+            // A day set on a task that follows an event lets go of it (the event would take it back).
+            if task.event?.follows == true, p.due != nil || p.time != nil, p.event == nil { p.event = .some(nil) }
             doc.updateTask(task.id, p, now: now)
         }
         return saved.task(task.id) ?? task
@@ -501,7 +503,29 @@ extension Actions {
         case .timer(let minutes, let stopwatch):
             let timer = try startTimer(task: nil, label: stopwatch ? "stopwatch" : "timer", minutes: minutes.map(Double.init), stopwatch: stopwatch)
             return (stopwatch ? "stopwatch going" : "timer going", ["made": "timer", "id": timer.id])
+        case .pull(let query):
+            let made = try pull(query, apply: true)
+            guard let task = made.task else { return (made.said, ["made": "nothing", "said": made.said]) }
+            return (made.said, ["made": "task", "from": made.found.source, "task": Ops.json(task, in: try snapshot())])
         }
+    }
+
+    /// `/pull <words>`: what they describe, found (Canvas, the calendar, email) and added as a task
+    /// (unless `apply` is false, or it's here already). What was found, and the task for it.
+    static func pull(_ query: String, apply: Bool) throws -> (found: Lookup.Found, task: TaskModel?, said: String) {
+        let snap = try snapshot()
+        let found = try waitFor { try await Lookup.find(query, snap: snap) }
+        if let existing = found.existing, let task = snap.task(existing) {
+            return (found, task, "already here: " + task.title + " (" + task.id + ")")
+        }
+        let when = found.draft.due.map { " · " + Format.day($0) + (found.draft.time.map { " " + Format.time($0) } ?? "") } ?? ""
+        guard apply else { return (found, nil, "would pull: " + found.draft.title + " from " + found.source + when) }
+        var draft = found.draft
+        if draft.newListName != nil { draft.newListId = UID.make() }
+        let id = UID.make()
+        let saved = try save { _ = $0.addTask(draft, id: id) }
+        let task = saved.task(id)
+        return (found, task, "pulled: " + (task?.title ?? draft.title) + " from " + found.source + when + (task.map { " (" + $0.id + ")" } ?? ""))
     }
 
     /// A new project in a list. Its id.
@@ -518,6 +542,84 @@ extension Actions {
 
     /// Class tasks from Google Calendar, read out by Claude, into each course's list (unless
     /// `apply` is false). `days`: how far ahead to look.
+    // MARK: - the journal
+
+    /// A strip in the journal: words for a day (today if none's said: "fri", "2026-12-01"), with how
+    /// much it matters (0 to 3).
+    static func addJournal(_ text: String, day said: String?, importance: Int?) throws -> JournalEntry {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { throw Ops.Failure("write something") }
+        let snap = try snapshot()
+        let day = try said.map { words -> String in
+            guard let found = Ops.anyDay(words, weekStart: snap.weekStart) else { throw Ops.Failure("“\(words)” isn't a day") }
+            return found
+        } ?? Day.today()
+        if let importance, !(0...3).contains(importance) { throw Ops.Failure("how much it matters is 0, 1, 2 or 3") }
+        let id = UID.make()
+        let now = Date()
+        let saved = try save { $0.addJournal(text, day: day, importance: importance ?? 0, id: id, now: now) }
+        guard let made = saved.journal.first(where: { $0.id == id }) else { throw Ops.Failure("couldn't write it") }
+        return made
+    }
+
+    static func updateJournal(_ id: String, text: String?, day said: String?, importance: Int?, delete: Bool) throws -> JournalEntry? {
+        let snap = try snapshot()
+        guard let entry = snap.journal.first(where: { $0.id == id }) else { throw Ops.Failure("no journal entry \(id)") }
+        if delete {
+            _ = try save { $0.deleteJournal(entry.id) }
+            return nil
+        }
+        let day = try said.map { words -> String in
+            guard let found = Ops.anyDay(words, weekStart: snap.weekStart) else { throw Ops.Failure("“\(words)” isn't a day") }
+            return found
+        }
+        if let importance, !(0...3).contains(importance) { throw Ops.Failure("how much it matters is 0, 1, 2 or 3") }
+        let saved = try save { $0.updateJournal(entry.id, text: text?.trimmingCharacters(in: .whitespacesAndNewlines), day: day, importance: importance) }
+        return saved.journal.first { $0.id == entry.id }
+    }
+
+    /// A sublist inside another (`under`, by name; "none" for the top), or its color ("#rrggbb", "none").
+    static func updateProject(list ref: String, name: String, under: String?, color: String?) throws -> (list: ListModel, project: ProjectModel) {
+        let snap = try snapshot()
+        guard let list = Ops.list(ref, in: snap) else { throw Ops.Failure("no list called “\(ref)”") }
+        guard let project = list.projects.first(where: { $0.name.lowercased() == name.lowercased() || $0.id == name }) else {
+            throw Ops.Failure("\(list.displayName) has no sublist “\(name)”")
+        }
+        var parent: String??
+        if let under {
+            if ["none", "top", ""].contains(under.lowercased()) { parent = .some(nil) } else {
+                guard let found = list.projects.first(where: { $0.name.lowercased() == under.lowercased() || $0.id == under }), found.id != project.id else {
+                    throw Ops.Failure("\(list.displayName) has no other sublist “\(under)”")
+                }
+                parent = .some(found.id)
+            }
+        }
+        if let color, color != "none", ListModel.hex(color) == nil { throw Ops.Failure("“\(color)” isn't a color (\"#rrggbb\", or none)") }
+        let saved = try save { doc in
+            if let parent { doc.nestProject(project.id, in: list.id, under: parent) }
+            if let color { doc.setProjectColor(project.id, in: list.id, color: color == "none" ? nil : color) }
+        }
+        let now = saved.list(list.id) ?? list
+        return (now, now.project(project.id) ?? project)
+    }
+
+    /// A whole list folded into another as a sublist (inside `under`, a sublist there, if given).
+    static func foldList(_ ref: String, into target: String, under: String?) throws -> (list: ListModel, project: ProjectModel?) {
+        let snap = try snapshot()
+        guard let from = Ops.list(ref, in: snap), !from.isSpecial else { throw Ops.Failure("no list of your own called “\(ref)”") }
+        guard let into = Ops.list(target, in: snap), into.id != from.id, !into.isDump else { throw Ops.Failure("no other list called “\(target)”") }
+        let parent = try under.map { name -> String in
+            guard let found = into.projects.first(where: { $0.name.lowercased() == name.lowercased() || $0.id == name }) else {
+                throw Ops.Failure("\(into.displayName) has no sublist “\(name)”")
+            }
+            return found.id
+        }
+        let id = UID.make()
+        let saved = try save { $0.foldList(from.id, into: into.id, under: parent, id: id) }
+        let now = saved.list(into.id) ?? into
+        return (now, now.project(id))
+    }
+
     /// A copy of a task, just under it (as the window's duplicate): its words, day, list, sublist, tags,
     /// notes and subtasks, not its links or time spent.
     static func duplicate(_ ref: String) throws -> TaskModel {

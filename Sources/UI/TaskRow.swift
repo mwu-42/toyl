@@ -17,7 +17,7 @@ struct TaskRow: View {
         let timer = model.timers.timer(for: task.id)
         let done = model.isDone(task)
         HStack(alignment: .top, spacing: 11) {
-            CheckCircle(done: done, ring: model.ring(task))
+            CheckCircle(done: done, ring: model.ring(task), fill: model.fill(task))
                 .padding(.top, 2)
                 .onTapGesture { model.complete([task.id]) }
                 .help(task.done ? "uncheck" : "check off")
@@ -400,6 +400,9 @@ struct TitleEditor: View {
     @Local private var caret: CGPoint?
     /// "/" typed: days and what goes on a task, in a menu under it.
     @Local private var slash = SlashPick(editing: true)
+    /// Something's been typed (else, however it ends, nothing's written: a title changed elsewhere
+    /// meanwhile, in the description say, isn't put back).
+    @Local private var touched = false
 
     init(model: AppModel, task: TaskModel) {
         self.model = model
@@ -429,7 +432,8 @@ struct TitleEditor: View {
                    },
                    onEnd: { finish(keep: true, leave: false) },
                    marks: Quick.edit(draft, weekStart: model.snap.weekStart).marks,
-                   caretAt: caret, wraps: true)
+                   caretAt: caret, wraps: true,
+                   menu: { model.taskMenuItems(task.id) { keep in finish(keep: keep, leave: true) } })
             .overlay(alignment: .topLeading) {
                 if let menu {
                     Floating(size: SlashMenu.size(menu.words.count)) {
@@ -440,9 +444,24 @@ struct TitleEditor: View {
                     }
                     // Just under the title.
                     .offset(y: 24)
+                } else if let panel = slash.panel(draft) {
+                    // "/due" and the rest: what's picked goes on the task at once, and the word goes.
+                    Floating(size: SlashChooser.size(panel.word, model: model)) {
+                        SlashChooser(model: model, word: panel.word, day: model.snap.task(task.id)?.due) { choice in
+                            model.choose(choice, for: task.id)
+                            draft.replaceSubrange(panel.range, with: "")
+                            draft = draft.trimmingCharacters(in: .whitespaces)
+                            InkField.named("title")?.takeKeys()
+                        }
+                    }
+                    .offset(y: 24)
                 }
             }
-            .onChange(of: draft) { _, now in slash.typed(now); TitleDraft.shared.typed(task.id, now) }
+            .onChange(of: draft) { _, now in
+                touched = true
+                slash.typed(now)
+                TitleDraft.shared.typed(task.id, now)
+            }
             .onAppear { model.editingAt = nil }
             .onDisappear { finish(keep: true, leave: false); TitleDraft.shared.typed(nil, "") }
     }
@@ -453,7 +472,7 @@ struct TitleEditor: View {
         guard !finished else { return }
         finished = true
         // Left as it was: nothing's read (slash words already in a title stay put).
-        if keep, draft != task.title { model.retitle(task.id, to: draft) }
+        if keep, touched, draft != model.snap.task(task.id)?.title { model.retitle(task.id, to: draft) }
         if leave { model.leaveTyping() }
         if model.editing == task.id { model.editing = nil }
     }

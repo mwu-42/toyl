@@ -11,6 +11,8 @@ struct MainPane: View {
             if model.timers.ringing != nil { RingingBar(model: model).transition(.move(edge: .top).combined(with: .opacity)) }
             if model.place == .timers {
                 TimersPage(model: model)
+            } else if model.place == .journal {
+                JournalPage(model: model)
             } else {
                 // Over what's under it: its slash menu hangs down over the list. Not on done: what's
                 // added there wouldn't be in it.
@@ -132,7 +134,17 @@ struct Header: View {
                         .help("autosort: file everything in the inbox where it belongs (⌥⌘A)")
                 }
             }
-            if model.place != .timers {
+            if model.place == .journal {
+                FilterField(model: model)
+                // The strips, or a month of them.
+                Quiet(label: "", symbol: "square.grid.3x3", size: 15, tint: model.journalMonth ? Theme.ink : Theme.secondary) {
+                    withAnimation(.snappy(duration: 0.25)) {
+                        model.journalMonth.toggle()
+                        if !model.journalMonth { model.journalDay = nil }
+                    }
+                }
+                .help(model.journalMonth ? "the strips" : "a month")
+            } else if model.place != .timers {
                 FilterField(model: model)
                 // A list, or a board of its headings side by side.
                 Quiet(label: "", symbol: ViewMode.kanban.symbol, size: 15, tint: model.onBoard ? Theme.ink : Theme.secondary) {
@@ -206,9 +218,17 @@ struct ViewMenu: View {
                 Button("autosort everything") { model.autosortEverything() }
                 Button("look over autosort's guesses…") { model.showAutosort = true }
             }
-            if case .list(let id) = place {
+            if case .list(let id) = place, let list = model.snap.list(id) {
                 Button("new sublist") { model.newProject(in: id) }
                 Button("rename list") { model.renaming = "list:" + id }
+                // The list's color: its tasks' circles (and every one of them, if asked).
+                Menu("list color") {
+                    ForEach(ListModel.palette, id: \.self) { color in
+                        Button(color == list.color ? "● " + ListModel.colorName(color) : ListModel.colorName(color)) { model.setColor(color, list: id) }
+                    }
+                    Divider()
+                    Button("every task in it this color") { model.listColorEverywhere(id) }
+                }
             }
             if place == .inbox { Button("new sublist") { model.newProject(in: ListModel.inbox) } }
             if !model.filter.isEmpty { Button("save this filter as a list") { model.saveFilter() } }
@@ -275,6 +295,16 @@ struct QuickAdd: View {
                         }
                     }
                     // Just under the field's box (21 tall, 9 above and below).
+                    .offset(x: 26, y: 21 + 18 + 6)
+                    .transition(.opacity)
+                } else if let panel = slash.panel(text) {
+                    // "/due", "/repeat", "/move", "/tag": a chooser; what's picked goes in as quick add reads it.
+                    Floating(size: SlashChooser.size(panel.word, model: model)) {
+                        SlashChooser(model: model, word: panel.word) { choice in
+                            text.replaceSubrange(panel.range, with: choice.words(model) + " ")
+                            model.focusQuick += 1
+                        }
+                    }
                     .offset(x: 26, y: 21 + 18 + 6)
                     .transition(.opacity)
                 }
@@ -406,7 +436,9 @@ struct TaskListView: View {
                             EventsStrip(events: model.calendar.events(on: day), now: now, compact: true)
                         }
                         ForEach(model.isFolded(group) ? [] : group.tasks) { task in
+                            // Inside a sublist's sublist: set in under its heading.
                             TaskRow(model: model, task: task, group: group, now: now).id(task.id)
+                                .padding(.leading, group.depth == 2 ? 22 : 0)
                                 .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity),
                                                         removal: .opacity.combined(with: .scale(scale: 0.97, anchor: .leading))))
                         }
@@ -462,6 +494,8 @@ struct GroupHeading: View {
     private var adds: Bool { model.place != .logbook && (group.listId != nil || group.day != nil) }
 
     private var big: Bool { group.big && !column }
+    /// Inside another sublist: a smaller heading, set in.
+    private var inner: Bool { group.depth == 2 && !column }
 
     /// Its name can be changed: a project's, or a list's that isn't one of toyl's own.
     private var renamable: Bool { group.big || headsList.flatMap({ model.snap.list($0) })?.isSpecial == false }
@@ -478,9 +512,11 @@ struct GroupHeading: View {
                 Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.faint)
                     .transition(.opacity)
             }
-            if big { Image(systemName: "folder").font(.system(size: 14)).foregroundStyle(Theme.accent) }
+            if big {
+                Image(systemName: "folder").font(.system(size: inner ? 12 : 14)).foregroundStyle(sublistColor ?? Theme.accent)
+            }
             Text(group.title.map(model.display) ?? "")
-                .font(Theme.font(big ? 21 : column ? 15.5 : 15, bold: true))
+                .font(Theme.font(inner ? 17 : big ? 21 : column ? 15.5 : 15, bold: true))
                 .lineLimit(column ? 1 : nil)
                 .foregroundStyle(Theme.ink)
                 // A click on the name folds its tasks away (or back); a double-click changes it.
@@ -504,11 +540,12 @@ struct GroupHeading: View {
             Text("\(count)").font(Theme.font(12.5)).foregroundStyle(Theme.faint).opacity(count == 0 ? 0 : 1)
         }
         .padding(.horizontal, 12)
-        .padding(.top, column ? 4 : big ? 30 : 20)
+        .padding(.leading, inner ? 22 : 0)
+        .padding(.top, column ? 4 : inner ? 18 : big ? 30 : 20)
         .padding(.bottom, big ? 8 : 6)
         .overlay(alignment: .bottom) {
             Rectangle().fill(targeted ? Theme.accent : hovering && adds ? Theme.faint.opacity(0.6) : Theme.rule)
-                .frame(height: targeted ? 2 : 1).padding(.horizontal, 10)
+                .frame(height: targeted ? 2 : 1).padding(.horizontal, 10).padding(.leading, inner ? 22 : 0)
         }
         .contentShape(Rectangle())
         .onHover { inside in withAnimation(.easeOut(duration: 0.12)) { hovering = inside } }
@@ -516,7 +553,8 @@ struct GroupHeading: View {
         .help(adds ? "click to add a task here" : "")
         .modifier(HeadingDrag(model: model, payload: payload, title: group.title.map(model.display) ?? ""))
         .columnDrop(model, lit: $targeted, inset: 10, sideways: column, accepts: accepts,
-                    reorders: { payload != nil && Drag.kind($0) == Drag.kind(payload) }) { items, spot in
+                    reorders: { payload != nil && Drag.kind($0) == Drag.kind(payload) }, nests: nests) { items, spot in
+            if spot == .into, let item = items.first, nest(item) { return true }
             if spot == .into {
                 guard let list = group.listId else {
                     // A day's heading: the tasks take that day.
@@ -534,6 +572,21 @@ struct GroupHeading: View {
             if adds { Button("new task here") { withAnimation(.snappy(duration: 0.2)) { model.addingTo = group.id } } }
             if let project = group.projectId, let list = group.listId {
                 Button("rename sublist") { renaming = true }
+                // Its color fills its tasks' circles faintly (a sublist's; one inside one takes its parent's).
+                if group.depth == 1 {
+                    Menu("color") {
+                        ForEach(ListModel.palette, id: \.self) { color in
+                            let own = model.snap.list(list)?.project(project)?.color
+                            Button(color == own ? "● " + ListModel.colorName(color) : ListModel.colorName(color)) { model.setProjectColor(color, project: project, in: list) }
+                        }
+                        Divider()
+                        Button("none") { model.setProjectColor(nil, project: project, in: list) }
+                    }
+                } else {
+                    Button("out of “\(model.snap.list(list)?.project(model.snap.list(list)?.project(project)?.parent)?.name ?? "its sublist")”") {
+                        model.nestProject(project, in: list, under: nil)
+                    }
+                }
                 Button("delete sublist (its tasks stay in the list)") { model.deleteProject(project, in: list) }
             } else if let list = headsList, model.snap.list(list)?.isSpecial == false {
                 Button("rename list") { renaming = true }
@@ -549,12 +602,52 @@ struct GroupHeading: View {
 
     @ViewBuilder private var renameField: some View {
         if let project = group.projectId, let list = group.listId {
-            RenameField(name: group.title ?? "", font: Theme.nsFont(column ? 15.5 : 21, bold: true)) { name in model.renameProject(project, in: list, to: name) } done: {
+            RenameField(name: group.title ?? "", font: Theme.nsFont(column ? 15.5 : inner ? 17 : 21, bold: true)) { name in model.renameProject(project, in: list, to: name) } done: {
                 renaming = false
                 if model.renaming == "project:" + project { model.renaming = nil }
             }
         } else if let list = headsList, let name = model.snap.list(list)?.name {
             RenameField(name: name, font: Theme.nsFont(column ? 15.5 : 15, bold: true)) { model.renameList(list, to: $0) } done: { renaming = false }
+        }
+    }
+
+    /// The faint color its sublist fills its tasks' circles with.
+    private var sublistColor: Color? {
+        guard let list = group.listId, let project = group.projectId else { return nil }
+        return model.snap.list(list)?.fill(of: project).map { Theme.color(hex: $0) }
+    }
+
+    /// What can go inside it: a sublist onto a sublist (not one already inside one, nor itself); a
+    /// list onto a list's heading (in all) or a sublist's.
+    private func nests(_ dragging: String) -> Bool {
+        switch Drag.kind(dragging) {
+        case "project":
+            guard let (list, moving) = Drag.pair(dragging), list == group.listId, let here = group.projectId else { return false }
+            return moving != here && group.depth == 1
+        case "list":
+            let moving = Drag.value(dragging)
+            if let here = headsList { return moving != here && model.snap.list(here).map { !$0.isDump && !$0.archived } ?? false }
+            if group.projectId != nil, group.depth == 1, let list = group.listId { return moving != list }
+            return false
+        default:
+            return false
+        }
+    }
+
+    /// Something dropped inside it: a sublist into this sublist, or a list into this list (or sublist).
+    private func nest(_ item: String) -> Bool {
+        switch Drag.kind(item) {
+        case "project":
+            guard let (list, moving) = Drag.pair(item), let here = group.projectId, nests(item) else { return false }
+            model.nestProject(moving, in: list, under: here)
+            return true
+        case "list":
+            guard nests(item) else { return false }
+            if let here = headsList { model.foldList(Drag.value(item), into: here) }
+            else if let list = group.listId { model.foldList(Drag.value(item), into: list, under: group.projectId) }
+            return true
+        default:
+            return false
         }
     }
 
@@ -567,6 +660,7 @@ struct GroupHeading: View {
 
     private func accepts(_ dragging: String) -> Bool {
         let kind = Drag.kind(dragging)
+        if nests(dragging) { return true }
         if let payload, kind == Drag.kind(payload) {
             // A project only among its own list's.
             if kind == "project" { return Drag.pair(dragging)?.0 == group.listId }
@@ -583,6 +677,9 @@ struct GroupHeading: View {
         if Drag.kind(item) == "project", let (list, moving) = Drag.pair(item), let here = group.projectId, list == group.listId {
             let projects = snap.list(list)?.projects.map(\.id) ?? []
             let next = projects.firstIndex(of: here).flatMap { $0 + 1 < projects.count ? projects[$0 + 1] : nil }
+            // Beside it, at its level: inside the sublist it's inside, or at the top.
+            let parent = snap.list(list)?.project(here).flatMap { snap.list(list)?.parent(of: $0)?.id }
+            if snap.list(list)?.project(moving)?.parent != parent { model.nestProject(moving, in: list, under: parent) }
             model.moveProject(moving, in: list, before: spot == .above ? here : next)
             return true
         }
@@ -649,6 +746,14 @@ struct AddUnder: View {
                     }
                 }
                 // Just under the line (20 tall, 7 above and below).
+                .offset(x: 34, y: 20 + 14 + 2)
+            } else if let panel = slash.panel(text) {
+                Floating(size: SlashChooser.size(panel.word, model: model)) {
+                    SlashChooser(model: model, word: panel.word) { choice in
+                        text.replaceSubrange(panel.range, with: choice.words(model) + " ")
+                        focus += 1
+                    }
+                }
                 .offset(x: 34, y: 20 + 14 + 2)
             }
         }

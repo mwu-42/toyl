@@ -109,7 +109,7 @@ final class Store: ObservableObject {
             }
         }
         var arrays: [(key: String, after: [Any], before: [Any])] = []
-        for key in ["lists", "groups", "filters", "timers"] {
+        for key in ["lists", "groups", "filters", "timers", "journal"] {
             let x = after.json[key] as? [Any] ?? [], y = before.json[key] as? [Any] ?? []
             if !NSArray(array: x).isEqual(to: y) { arrays.append((key, x, y)) }
         }

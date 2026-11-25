@@ -174,12 +174,42 @@ struct ProjectModel: Identifiable, Equatable, Hashable {
     let id: String
     var name: String
     var notes: String
+    /// The sublist it's inside, if it's a sublist of a sublist (one deep: a list, a sublist, one more).
+    var parent: String?
+    /// Its own color ("#rrggbb"), a faint fill in its tasks' circles (only a sublist's, not one inside one).
+    var color: String?
 
     init?(entry: Any) {
         guard let e = entry as? [String: Any], let id = e["id"] as? String else { return nil }
         self.id = id
         name = e["name"] as? String ?? ""
         notes = e["notes"] as? String ?? ""
+        parent = (e["parent"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        color = ListModel.hex(e["color"])
+    }
+}
+
+/// A journal entry: a few words written for a day, a strip of paper in the journal's collection,
+/// with how much it matters (0 by default, up to 3).
+struct JournalEntry: Identifiable, Equatable, Hashable {
+    let id: String
+    var day: String
+    var text: String
+    var importance: Int
+    var createdAt: Date
+
+    init(id: String, day: String, text: String, importance: Int = 0, createdAt: Date = Date()) {
+        self.id = id
+        self.day = day
+        self.text = text
+        self.importance = min(max(importance, 0), 3)
+        self.createdAt = createdAt
+    }
+
+    init?(entry: Any) {
+        guard let e = entry as? [String: Any], let id = e["id"] as? String, let day = e["day"] as? String, Day.date(day) != nil else { return nil }
+        self.init(id: id, day: day, text: e["text"] as? String ?? "", importance: (e["importance"] as? NSNumber)?.intValue ?? 0,
+                  createdAt: Moment.date(e["createdAt"]) ?? Date())
     }
 }
 
@@ -410,6 +440,28 @@ struct ListModel: Identifiable, Equatable, Hashable {
     }
 
     func project(_ id: String?) -> ProjectModel? { id.flatMap { id in projects.first { $0.id == id } } }
+
+    /// A sublist's parent, if it's inside another that's still there.
+    func parent(of project: ProjectModel) -> ProjectModel? {
+        project.parent.flatMap { id in projects.first { $0.id == id && $0.id != project.id && $0.parent == nil } }
+    }
+
+    /// 1 for a sublist, 2 for one inside one (deeper isn't kept: one whose parent is itself inside
+    /// another counts as its parent's sibling).
+    func depth(of project: ProjectModel) -> Int { parent(of: project) == nil ? 1 : 2 }
+
+    /// The sublists in order, each followed by those inside it.
+    var projectTree: [(project: ProjectModel, depth: Int)] {
+        let tops = projects.filter { parent(of: $0) == nil }
+        return tops.flatMap { top in [(top, 1)] + projects.filter { parent(of: $0)?.id == top.id }.map { ($0, 2) } }
+    }
+
+    /// The color a sublist's tasks are filled with: its own, or (one inside one) its parent's.
+    func fill(of id: String?) -> String? {
+        guard let project = project(id) else { return nil }
+        if let parent = parent(of: project) { return parent.color }
+        return project.color
+    }
 
     /// "#rrggbb", lowercased, if it is one.
     static func hex(_ value: Any?) -> String? {

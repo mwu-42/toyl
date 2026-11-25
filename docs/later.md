@@ -23,6 +23,12 @@ The owner's call (TickTick does these, toyl's rules here say otherwise, so they 
 - **The row's details on its right** (date, list, tags in one line): toyl keeps the gray line under the title.
 - **Won't do, trash, habits, the Eisenhower matrix, pomodoro stats**: not started.
 
+Done 2026-11-25: /pull (canvas, calendar, gmail); a double-click shows a task's day in the calendar; /due, /repeat,
+/move, /tag choosers; right-click while typing a title is the three things; titles written only when typed in (a row's
+edit can't be put back by the description); a hand-set day lets go of a followed event; folds instant; a list's color
+for every task; lists folded into lists; sublists inside sublists (one deep) with their own faint colors; the journal
+(strips, a month, 0–3); checked off with subtasks done and out of in progress; notes as tall as their words.
+
 Still to do, roughly quickest first:
 
 - **Folded headings**: in `__keys`, a second click at the same spot after folding a project's heading hit the next

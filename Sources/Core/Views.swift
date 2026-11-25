@@ -12,6 +12,8 @@ struct Snapshot {
     var timerLog: [TimerEntry] = []
     var tags: [(name: String, count: Int)] = []
     var weekStart = 1
+    /// The journal, the latest first.
+    var journal: [JournalEntry] = []
 
     init() {}
 
@@ -26,6 +28,7 @@ struct Snapshot {
         timerLog = doc.timerLog
         tags = Doc.tags(of: tasks)
         weekStart = doc.weekStart
+        journal = doc.journal
     }
 
     func list(_ id: String) -> ListModel? { listsById[id] }
@@ -51,7 +54,7 @@ struct Snapshot {
 enum Place: Hashable {
     /// (Upcoming isn't in the window's sidebar; the command line and agents still ask for it. The logbook is
     /// "done" there: what's been checked off, by the day.)
-    case inbox, today, upcoming, anytime, logbook, ideas, timers
+    case inbox, today, upcoming, anytime, logbook, ideas, timers, journal
     /// Everything in its list's "in progress" section, the ones with a timer going first.
     case inProgress
     case list(String), tag(String), filter(String), search
@@ -65,6 +68,7 @@ enum Place: Hashable {
         case .logbook: return "logbook"
         case .ideas: return "ideas"
         case .timers: return "timers"
+        case .journal: return "journal"
         case .inProgress: return "progress"
         case .list(let id): return "list:" + id
         case .tag(let tag): return "tag:" + tag.lowercased()
@@ -82,6 +86,7 @@ enum Place: Hashable {
         case "logbook", "done": self = .logbook
         case "ideas", "idea", "someday": self = .ideas
         case "timers": self = .timers
+        case "journal": self = .journal
         case "progress", "in-progress", "inprogress", "doing": self = .inProgress
         default:
             if key.hasPrefix("list:") { self = .list(String(key.dropFirst(5))) }
@@ -150,6 +155,8 @@ struct TaskGroup: Identifiable, Equatable {
     var isLate = false
     /// A project's tasks: dropped or added here, they join it; its heading is big.
     var projectId: String?
+    /// 1 for a sublist's heading, 2 for one inside a sublist (a smaller heading, set in).
+    var depth = 0
     var big: Bool { projectId != nil }
     /// A list's run by sublist (a sublist's, or those in none): a task joining it takes its sublist.
     var bySublist: Bool { projectId != nil || id.hasPrefix("loose:") }
@@ -170,7 +177,7 @@ enum Views {
         case .inbox, .list: return .project
         case .upcoming, .logbook: return .day
         case .anytime, .ideas, .tag, .filter, .search: return .list
-        case .today, .timers, .inProgress: return .none
+        case .today, .timers, .inProgress, .journal: return .none
         }
     }
 
@@ -192,7 +199,7 @@ enum Views {
         case .ideas:
             // Loose ideas, and anything put off (it keeps its list, to come back to).
             base = snap.tasks.filter { ($0.isIdea || $0.someday) && (showDone || !$0.done) }
-        case .timers:
+        case .timers, .journal:
             base = []
         case .inProgress:
             base = snap.tasks.filter { task in
@@ -342,10 +349,12 @@ enum Views {
             guard let list = snap.list(listId) else { return [] }
             let known = Set(list.projects.map(\.id))
             let loose = tasks.filter { $0.project.map { !known.contains($0) } ?? true }
+            // Each sublist, followed by those inside it.
             return [TaskGroup(id: "loose:" + listId, tasks: sorted(loose, by: sort, now: now), listId: listId, sectionId: list.firstSection)]
-                + list.projects.map { project in
-                    TaskGroup(id: "project:" + project.id, title: project.name, tasks: sorted(tasks.filter { $0.project == project.id }, by: sort, now: now),
-                              listId: listId, sectionId: list.firstSection, projectId: project.id)
+                + list.projectTree.map { item in
+                    TaskGroup(id: "project:" + item.project.id, title: item.project.name,
+                              tasks: sorted(tasks.filter { $0.project == item.project.id }, by: sort, now: now),
+                              listId: listId, sectionId: list.firstSection, projectId: item.project.id, depth: item.depth)
                 }
         case .list:
             let order = snap.sidebarOrder

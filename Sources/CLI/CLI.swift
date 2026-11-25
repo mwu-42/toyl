@@ -7,7 +7,7 @@ enum CLI {
         "help", "today", "inbox", "upcoming", "anytime", "all", "someday", "logbook", "ideas", "progress", "ls", "list", "search", "show",
         "add", "idea", "done", "undo", "undone", "rm", "delete", "edit", "lists", "tags", "new-list", "agenda", "overview",
         "timer", "timers", "autosort", "md", "json", "path", "agents", "open", "mcp", "version", "connect", "google", "cal", "mail", "merge", "canvas", "project", "projects",
-        "duplicate",
+        "duplicate", "journal", "pull",
         // Taken out: said so, rather than quick-added as a task (or the app opened).
         "watch",
         "--help", "-h", "--version",
@@ -65,6 +65,19 @@ enum CLI {
                 }
             case "mcp": return MCP.serve()
             case "watch": throw Ops.Failure("watching was taken out of toyl")
+            case "journal": try journal(args)
+            case "pull":
+                // toyl pull <words> [--dry-run]: the thing they describe, from canvas, the calendar or email.
+                let made = try Actions.pull(args.positional.joined(separator: " "), apply: !args.has("dry-run"))
+                if args.has("json") {
+                    var info: [String: Any] = ["from": made.found.source, "found": made.found.title, "said": made.said]
+                    if let link = made.found.link { info["link"] = link }
+                    if let task = made.task { info["task"] = Ops.json(task, in: try Actions.snapshot()) }
+                    print(Ops.text(info))
+                } else {
+                    print(made.said)
+                    if let link = made.found.link { print("  " + link) }
+                }
             case "duplicate":
                 let copy = try Actions.duplicate(args.positional.joined(separator: " "))
                 if args.has("json") { print(Ops.text(["task": Ops.json(copy, in: try Actions.snapshot())])) } else {
@@ -400,6 +413,45 @@ enum CLI {
         }
     }
 
+    /// The journal: `toyl journal [--day D] [--importance N]` (what's written, the latest first),
+    /// `toyl journal add <words> [--day D] [--importance 0-3]`, `toyl journal rm <id>`,
+    /// `toyl journal edit <id> [--text …] [--day D] [--importance N]`.
+    private static func journal(_ args: Args) throws {
+        var words = args.positional
+        let what = words.first.map { ["add", "write", "rm", "delete", "edit"].contains($0) ? $0 : "" } ?? ""
+        if !what.isEmpty { words.removeFirst() }
+        let importance = try args.value("importance").map { text -> Int in
+            guard let n = Int(text) else { throw Ops.Failure("how much it matters is 0, 1, 2 or 3") }
+            return n
+        }
+        switch what {
+        case "add", "write":
+            let made = try Actions.addJournal(words.joined(separator: " "), day: args.value("day"), importance: importance)
+            out(Ops.json(made), args, text: "written for \(Format.day(made.day)): \(made.text)  (\(made.id))")
+        case "rm", "delete":
+            guard let id = words.first else { throw Ops.Failure("toyl journal rm <id>") }
+            _ = try Actions.updateJournal(id, text: nil, day: nil, importance: nil, delete: true)
+            print("deleted")
+        case "edit":
+            guard let id = words.first else { throw Ops.Failure("toyl journal edit <id> [--text …] [--day D] [--importance N]") }
+            if let made = try Actions.updateJournal(id, text: args.value("text") ?? args.value("title"), day: args.value("day"), importance: importance, delete: false) {
+                out(Ops.json(made), args, text: "\(Format.day(made.day)) · \(made.importance) · \(made.text)")
+            }
+        default:
+            let snap = try Actions.snapshot()
+            let day = try args.value("day").map { words -> String in
+                guard let found = Ops.anyDay(words, weekStart: snap.weekStart) else { throw Ops.Failure("“\(words)” isn't a day") }
+                return found
+            }
+            let shown = snap.journal.filter { (day == nil || $0.day == day) && $0.importance >= (importance ?? 0) }
+            if args.has("json") { return print(Ops.text(["journal": shown.map(Ops.json)])) }
+            if shown.isEmpty { return print("nothing written (toyl journal add <words>)") }
+            for entry in shown.prefix(40) {
+                print("\(Format.day(entry.day)) · \(String(repeating: "●", count: entry.importance))\(entry.importance == 0 ? "" : " ")\(entry.text)  (\(entry.id))")
+            }
+        }
+    }
+
     /// Canvas: `toyl canvas` (how it's set), `toyl canvas pull [--dry-run]`, `toyl canvas token <t>`,
     /// `toyl canvas feed <address>`, `toyl canvas site <canvas.school.edu>`, `toyl canvas on|off|forget`.
     private static func canvas(_ args: Args) throws {
@@ -456,7 +508,7 @@ enum CLI {
     /// Projects: `toyl projects [list]`, `toyl project add <list> <name>`, `toyl project rm <list> <name>`.
     private static func project(_ args: Args) throws {
         var words = args.positional
-        let what = words.first.map { ["add", "new", "rm", "delete", "from"].contains($0) ? $0 : "" } ?? ""
+        let what = words.first.map { ["add", "new", "rm", "delete", "from", "nest", "color", "fold"].contains($0) ? $0 : "" } ?? ""
         if !what.isEmpty { words.removeFirst() }
         let snap = try Actions.snapshot()
         switch what {
@@ -469,6 +521,22 @@ enum CLI {
             let made = try Actions.makeProject(from: words.joined(separator: " "))
             out(["list": made.list.displayName, "id": made.id, "tasks": made.tasks], args,
                 text: "a project in \(made.list.displayName) now, with \(made.tasks) task\(made.tasks == 1 ? "" : "s")")
+        case "nest", "color":
+            // toyl project nest <list> <name> --under <sublist|none> · toyl project color <list> <name> --color #hex|none
+            guard words.count >= 2 else { throw Ops.Failure("toyl project nest <list> <name> --under <sublist|none> · toyl project color <list> <name> --color <#rrggbb|none>") }
+            let made = try Actions.updateProject(list: words[0], name: words.dropFirst().joined(separator: " "),
+                                                 under: what == "nest" ? (args.value("under") ?? "none") : nil, color: args.value("color"))
+            let inside = made.project.parent.flatMap { made.list.project($0)?.name }
+            let info: [String: Any] = ["list": made.list.displayName, "id": made.project.id, "parent": inside ?? NSNull(), "color": made.project.color ?? NSNull()]
+            out(info, args,
+                text: made.project.name + (inside.map { " · inside " + $0 } ?? " · a sublist of " + made.list.displayName) + (made.project.color.map { " · " + $0 } ?? ""))
+        case "fold":
+            // toyl project fold <list> <into> [--under <sublist>]: a whole list into another, as a sublist.
+            guard words.count >= 2 else { throw Ops.Failure("toyl project fold <list> <into> [--under <sublist>]") }
+            let made = try Actions.foldList(words[0], into: words[1], under: args.value("under"))
+            let info: [String: Any] = ["list": made.list.displayName, "id": made.project?.id ?? NSNull()]
+            out(info, args,
+                text: "a sublist of \(made.list.displayName) now: " + (made.project?.name ?? words[0]))
         case "rm", "delete":
             guard words.count >= 2, let list = Ops.list(words[0], in: snap) else { throw Ops.Failure("toyl project rm <list> <name>") }
             let name = words.dropFirst().joined(separator: " ").lowercased()
@@ -478,13 +546,18 @@ enum CLI {
         default:
             let lists = words.first.flatMap { Ops.list($0, in: snap) }.map { [$0] } ?? snap.sidebarOrder.filter { !$0.projects.isEmpty }
             if args.has("json") {
-                return print(Ops.text(["lists": lists.map { list in ["list": list.displayName, "projects": list.projects.map { project in
-                    ["id": project.id, "name": project.name, "open": snap.tasks.filter { $0.project == project.id && !$0.done }.count] as [String: Any] }] as [String: Any] }]))
+                return print(Ops.text(["lists": lists.map { list in ["list": list.displayName, "projects": list.projectTree.map { item in
+                    var entry: [String: Any] = ["id": item.project.id, "name": item.project.name, "open": snap.tasks.filter { $0.project == item.project.id && !$0.done }.count]
+                    if let parent = list.parent(of: item.project) { entry["parent"] = parent.name }
+                    if let color = item.project.color { entry["color"] = color }
+                    return entry }] as [String: Any] }]))
             }
             if lists.allSatisfy({ $0.projects.isEmpty }) { return print("no projects yet (toyl project add <list> <name>)") }
             for list in lists where !list.projects.isEmpty {
                 print(list.displayName)
-                for project in list.projects { print("  ▸ \(project.name) · \(snap.tasks.filter { $0.project == project.id && !$0.done }.count) open") }
+                for item in list.projectTree {
+                    print(String(repeating: "  ", count: item.depth) + "▸ \(item.project.name) · \(snap.tasks.filter { $0.project == item.project.id && !$0.done }.count) open")
+                }
             }
         }
     }
@@ -728,6 +801,8 @@ enum CLI {
           toyl mail [pull [--dry-run]|gmail on|off|outlook client <id>|outlook connect|ask on|off]
           toyl merge <list> [into]        fold a list into another (the inbox, if none)
           toyl projects [list] · toyl project add|rm <list> <name> · toyl project from <task> · add/edit --project <name|none>
+          toyl project nest <list> <name> --under <sublist|none> · project color <list> <name> --color #hex|none
+          toyl project fold <list> <into> [--under <sublist>]   a whole list into another, as a sublist
           toyl canvas [pull [--dry-run]|token <t>|feed <address>|site <canvas.school.edu>|on|off|forget]
           toyl ls <filter>             e.g. toyl ls "#school due:week", toyl ls essay is:all
           toyl show <id|title>
@@ -736,6 +811,8 @@ enum CLI {
               --repeat R --duration 30m --pin --someday --sub "a subtask"
           toyl idea <text>             into ideas
           toyl done|undo|rm|duplicate <id|title>
+          toyl pull <words> [--dry-run]   the thing they describe, found on canvas, the calendar or in email, as a task
+          toyl journal [--day D] · journal add <words> [--day D] [--importance 0-3] · journal edit|rm <id>
           toyl edit <id|title> --title … --due fri --time 5pm --aim "next week" --list cs --color "#3b5bdb"|none
               --tag +new --tag -old --tags a,b --pin --unpin --someday --not-someday
               --repeat weekly --duration 45m --notes … --sub "add subtask" --check "subtask"
@@ -765,7 +842,7 @@ struct Args {
 
     static let valued: Set<String> = ["list", "section", "tag", "tags", "due", "time", "aim", "notes", "repeat", "duration", "title",
                                       "group", "color", "sub", "check", "minutes", "cal", "calendar", "label", "day", "date", "start", "from",
-                                      "end", "to", "for", "where", "location", "description", "task", "id", "secret", "project", "days"]
+                                      "end", "to", "for", "where", "location", "description", "task", "id", "secret", "project", "days", "under", "importance", "text"]
 
     init(_ arguments: [String]) {
         var index = 0

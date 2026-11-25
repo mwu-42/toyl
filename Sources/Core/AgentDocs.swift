@@ -92,6 +92,26 @@ enum AgentDocs {
         what needs doing in them. Each thing comes in once as a task in its course's list, `source: "calendar"`. \
         `classes.json` keeps when it last ran and what came in; once run by hand, the app runs it weekly.
 
+        ## The journal
+
+        The owner keeps a journal in toyl: a few words for a day, each with how much it matters (0, the usual, to 3). \
+        `add_journal_entry` (or `toyl journal add <words> [--day D] [--importance N]`) writes one, `list_journal` (or \
+        `toyl journal`) reads them, `update_journal_entry` changes or deletes one. In toyl.json: \
+        `journal: [{id, day, text, importance, createdAt, updatedAt}]`.
+
+        ## Pulling something in
+
+        `pull_item` (or `toyl pull <words>`, or `/pull <words>` in quick add) finds the one thing the words describe and \
+        adds it as a task: an assignment on Canvas (its due day and time, its course's list, its link), an event on \
+        Google Calendar, or an email. A word naming the place ("canvas", "calendar", "email") looks only there. One \
+        already in the list isn't added twice.
+
+        ## Sublists inside sublists
+
+        A list's sublists (projects) can go one deep inside another (`parent`), and a sublist can have a `color` that \
+        faintly fills its tasks' circles. `update_project` (or `toyl project nest|color`) sets them; \
+        `list_into_sublist` (or `toyl project fold <list> <into>`) makes a whole list a sublist of another.
+
         ## A task's color
 
         A task may have its own `color` ("#rrggbb") for its check circle; without one it takes its list's. Set it \

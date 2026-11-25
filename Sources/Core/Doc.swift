@@ -169,6 +169,36 @@ struct Doc {
 
     var listEntries: [[String: Any]] { (json["lists"] as? [Any] ?? []).compactMap { $0 as? [String: Any] } }
 
+    // MARK: - the journal
+
+    /// The journal's entries, the latest day first (and within a day, the latest written first).
+    var journal: [JournalEntry] {
+        (json["journal"] as? [Any] ?? []).compactMap(JournalEntry.init(entry:))
+            .sorted { ($0.day, $0.createdAt, $0.id) > ($1.day, $1.createdAt, $1.id) }
+    }
+
+    mutating func addJournal(_ text: String, day: String, importance: Int = 0, id: String, now: Date = Date()) {
+        let ms = Moment.ms(now)
+        var all = json["journal"] as? [Any] ?? []
+        all.append(["id": id, "day": day, "text": text, "importance": min(max(importance, 0), 3), "createdAt": ms, "updatedAt": ms] as [String: Any])
+        json["journal"] = all
+    }
+
+    mutating func updateJournal(_ id: String, text: String? = nil, day: String? = nil, importance: Int? = nil, now: Date = Date()) {
+        json["journal"] = (json["journal"] as? [Any] ?? []).map { item in
+            guard var entry = item as? [String: Any], entry["id"] as? String == id else { return item }
+            if let text { entry["text"] = text }
+            if let day, Day.date(day) != nil { entry["day"] = day }
+            if let importance { entry["importance"] = min(max(importance, 0), 3) }
+            entry["updatedAt"] = Moment.ms(now)
+            return entry
+        }
+    }
+
+    mutating func deleteJournal(_ id: String) {
+        json["journal"] = (json["journal"] as? [Any] ?? []).filter { ($0 as? [String: Any])?["id"] as? String != id }
+    }
+
     var taskEntries: [String: [String: Any]] {
         (json["tasks"] as? [String: Any] ?? [:]).compactMapValues { $0 as? [String: Any] }
     }
@@ -365,6 +395,22 @@ struct Doc {
         e["done"] = done
         e["doneAt"] = done ? ms : NSNull()
         e["updatedAt"] = ms
+        if done {
+            // Done with all its subtasks, and no longer in progress (back in its list's first section).
+            if let items = e["subtasks"] as? [Any] {
+                e["subtasks"] = items.map { item -> Any in
+                    guard var subtask = item as? [String: Any] else { return item }
+                    subtask["done"] = true
+                    return subtask
+                }
+            }
+            if let listId = e["listId"] as? String, let current = e["columnId"] as? String,
+               let columns = listEntries.first(where: { $0["id"] as? String == listId })?["columns"] as? [[String: Any]],
+               (columns.first { $0["id"] as? String == current }?["name"] as? String)?.lowercased() == "in progress",
+               let other = columns.first(where: { ($0["name"] as? String)?.lowercased() != "in progress" })?["id"] as? String {
+                e["columnId"] = other
+            }
+        }
         self[task: id] = e
         if done {
             repeatNext(after: id, as: nextId, today: Day.today(now), at: ms)
@@ -634,7 +680,13 @@ struct Doc {
     /// Takes a project away; its tasks stay in the list, in no project.
     mutating func deleteProject(_ id: String, in listId: String, now: Date = Date()) {
         editList(listId) { list in
-            list["projects"] = (list["projects"] as? [Any] ?? []).filter { ($0 as? [String: Any])?["id"] as? String != id }
+            // Those inside it come out to where it was.
+            let gone = (list["projects"] as? [Any] ?? []).compactMap { $0 as? [String: Any] }.first { $0["id"] as? String == id }
+            list["projects"] = (list["projects"] as? [Any] ?? []).filter { ($0 as? [String: Any])?["id"] as? String != id }.map { item in
+                guard var project = item as? [String: Any], project["parent"] as? String == id else { return item }
+                project["parent"] = gone?["parent"]
+                return project
+            }
         }
         for task in tasks where task.listId == listId && task.project == id {
             var e = self[task: task.id]!
@@ -642,6 +694,76 @@ struct Doc {
             e["updatedAt"] = Moment.ms(now)
             self[task: task.id] = e
         }
+    }
+
+    /// A sublist put inside another (`under`, a sublist not inside one), or out to the top (nil).
+    /// Those inside it come with it, beside it (nothing goes deeper than one inside one).
+    mutating func nestProject(_ id: String, in listId: String, under parent: String?) {
+        guard parent != id else { return }
+        let ids = projectIds(in: listId)
+        guard ids.contains(id), parent.map(ids.contains) ?? true else { return }
+        let entries = (listEntries.first { $0["id"] as? String == listId }?["projects"] as? [Any] ?? []).compactMap { $0 as? [String: Any] }
+        // Under one that's itself inside another: under that one's parent instead.
+        let top = parent.flatMap { p in entries.first { $0["id"] as? String == p }.map { ($0["parent"] as? String) ?? p } } ?? parent
+        guard top != id else { return }
+        editList(listId) { list in
+            list["projects"] = (list["projects"] as? [Any] ?? []).map { item in
+                guard var project = item as? [String: Any], let pid = project["id"] as? String else { return item }
+                if pid == id || (top != nil && project["parent"] as? String == id) {
+                    project["parent"] = top
+                }
+                return project
+            }
+        }
+    }
+
+    /// A sublist's own color (nil: none).
+    mutating func setProjectColor(_ id: String, in listId: String, color: String?) {
+        editList(listId) { list in
+            list["projects"] = (list["projects"] as? [Any] ?? []).map { item in
+                guard var project = item as? [String: Any], project["id"] as? String == id else { return item }
+                project["color"] = color.flatMap { ListModel.hex($0) }
+                return project
+            }
+        }
+    }
+
+    /// A whole list folded into another as a sublist (`id`), its color the sublist's: inside `under`
+    /// if one's given (a sublist of the other list), else at the top with the list's own sublists
+    /// inside it. Its tasks go along, each in its sublist (or the new one); the list goes.
+    mutating func foldList(_ source: String, into target: String, under parent: String?, id: String, now: Date = Date()) {
+        guard source != target, source != ListModel.inbox, source != ListModel.dump, target != ListModel.dump,
+              let from = listEntries.first(where: { $0["id"] as? String == source }), sectionIds[target] != nil else { return }
+        let fromList = ListModel(entry: from)
+        let parent = parent.flatMap { projectIds(in: target).contains($0) ? $0 : nil }
+        addProject(to: target, name: fromList?.bareName.isEmpty == false ? fromList!.bareName : fromList?.name ?? "sublist", id: id)
+        setProjectColor(id, in: target, color: fromList?.color)
+        if let parent { nestProject(id, in: target, under: parent) }
+        // Its own sublists: inside the new one (at the top), or (already one deep) part of it.
+        var kept: Set<String> = []
+        if parent == nil {
+            for project in fromList?.projects ?? [] {
+                editList(target) { list in
+                    var projects = list["projects"] as? [Any] ?? []
+                    var entry: [String: Any] = ["id": project.id, "name": project.name, "parent": id]
+                    if !project.notes.isEmpty { entry["notes"] = project.notes }
+                    projects.append(entry)
+                    list["projects"] = projects
+                }
+                kept.insert(project.id)
+            }
+        }
+        let firstSection = sectionIds[target]?.first ?? ""
+        let ms = Moment.ms(now)
+        for task in tasks where task.listId == source {
+            guard var e = self[task: task.id] else { continue }
+            e["listId"] = target
+            e["columnId"] = firstSection
+            e["project"] = task.project.flatMap { kept.contains($0) ? $0 : nil } ?? id
+            e["updatedAt"] = ms
+            self[task: task.id] = e
+        }
+        deleteList(source, keepTasks: true, now: now)
     }
 
     /// Moves a project to come before `before` (or last) in its list.

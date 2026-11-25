@@ -92,6 +92,8 @@ struct PlainField: NSViewRepresentable {
     var caretAt: CGPoint?
     /// Long words go on to the next line, the field as tall as they need (a title being changed).
     var wraps = false
+    /// What a right-click on it offers, in place of the text's own menu (a task's title: its three things).
+    var menu: (() -> [NSMenuItem])?
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -115,6 +117,7 @@ struct PlainField: NSViewRepresentable {
         field.focusOnAppear = autofocus
         field.caretAt = caretAt
         field.onCommandReturn = onCommandSubmit ?? onSubmit
+        field.contextItems = menu
         context.coordinator.focus = focus
         return field
     }
@@ -127,6 +130,7 @@ struct PlainField: NSViewRepresentable {
     }
 
     func updateNSView(_ field: NSTextField, context: Context) {
+        (field as? InkField)?.contextItems = menu
         context.coordinator.parent = self
         apply(to: field)
         // Only what's been changed from outside (cleared after adding, a tab finished): never while
@@ -246,6 +250,27 @@ final class InkField: NSTextField {
     /// Where a click was (in the window, from its top left): the caret goes there the first time
     /// it takes the keys.
     var caretAt: CGPoint?
+    /// A right-click's menu, in place of the text's (cut, copy, spelling…).
+    var contextItems: (() -> [NSMenuItem])?
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let contextItems else { return super.menu(for: event) }
+        return Self.menu(contextItems())
+    }
+
+    /// While it's being typed in, the text's own right-click menu asks here.
+    @objc(textView:menu:forEvent:atIndex:)
+    func textView(_ view: NSTextView, menu: NSMenu, for event: NSEvent, at charIndex: Int) -> NSMenu? {
+        guard let contextItems else { return menu }
+        return Self.menu(contextItems())
+    }
+
+    private static func menu(_ items: [NSMenuItem]) -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for item in items { menu.addItem(item) }
+        return menu
+    }
 
     private struct Weak { weak var field: InkField? }
     private static var fields: [String: Weak] = [:]
@@ -339,9 +364,12 @@ struct CheckCircle: View {
     var size: CGFloat = 17
     /// The task's color (its own or its list's); gray without one.
     var ring: Color? = nil
+    /// Its sublist's color, a faint fill inside the ring.
+    var fill: Color? = nil
 
     var body: some View {
         ZStack {
+            if let fill, !done { Circle().fill(fill.opacity(0.3)).padding(1.5) }
             Circle().strokeBorder(ring ?? Theme.faint, lineWidth: ring == nil ? 1.2 : 1.5).opacity(done ? 0 : 1)
             if done {
                 Circle().fill(Theme.accent).transition(.scale(scale: 0.3).combined(with: .opacity))
@@ -421,6 +449,21 @@ struct Hairline: View {
 extension View {
     /// The theme's face at a size, set on everything inside.
     func times(_ size: CGFloat = 16, italic: Bool = false) -> some View { font(Theme.font(size, italic: italic)) }
+}
+
+/// A menu item that does what it's given.
+final class ActionItem: NSMenuItem {
+    private let run: () -> Void
+
+    init(_ title: String, _ run: @escaping () -> Void) {
+        self.run = run
+        super.init(title: title, action: #selector(go), keyEquivalent: "")
+        target = self
+    }
+
+    required init(coder: NSCoder) { fatalError("not from a nib") }
+
+    @objc private func go() { run() }
 }
 
 /// SwiftUI's `@State`, by its type: in the macOS 26 SDK the attribute is a macro whose plugin

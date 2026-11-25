@@ -53,7 +53,8 @@ struct Quick: Equatable {
 
     static func parse(_ input: String, lists: [ListModel], now: Date = Date(), weekStart: Int = 1) -> Quick {
         var q = Quick()
-        var text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A chooser's word left unchosen ("/due" with no day picked) isn't part of the title.
+        var text = withoutPickers(input).trimmingCharacters(in: .whitespacesAndNewlines)
         // Links are set aside first, so nothing in them is read as a list, a tag or a length
         // ("~ouster" in a path, "t=45m" in a query), and they come back whole.
         var links: [String] = []
@@ -483,12 +484,15 @@ extension Quick {
         case filter(query: String)
         case event(title: String, due: String?, time: String?, minutes: Int?)
         case timer(minutes: Int?, stopwatch: Bool)
+        /// "/pull pwr rba final draft canvas": the thing found there, as a task.
+        case pull(query: String)
     }
 
     /// The words, in the order they're offered while one's being typed, with what each makes.
     static let commands: [(word: String, makes: String)] = [
         ("list", "a list"), ("sublist", "a sublist"), ("group", "a group of lists"),
         ("filter", "a saved filter"), ("event", "a calendar event"), ("timer", "a timer"),
+        ("pull", "a task found on canvas, the calendar or in email"),
     ]
     private static let commandAliases = ["proj": "sublist", "project": "sublist", "cal": "event", "calendar": "event"]
 
@@ -544,6 +548,13 @@ extension Quick {
     }
 
     static func edit(_ title: String, now: Date = Date(), weekStart: Int = 1) -> Edit {
+        var out = reading(title, now: now, weekStart: weekStart)
+        // A chooser's word left unchosen ("/due") comes out of the title.
+        if withoutPickers(out.title) != out.title { out.title = tidy(withoutPickers(out.title)) }
+        return out
+    }
+
+    private static func reading(_ title: String, now: Date, weekStart: Int) -> Edit {
         var out = Edit(title: title)
         let ns = title as NSString
         var taken: [NSRange] = []
@@ -632,14 +643,41 @@ extension Quick {
     }
 
     /// At the start of a line: what the line can make, then what can go on a task.
-    static let lineWords: [SlashWord] = commands.filter { $0.word != "timer" }.map { SlashWord(word: $0.word, says: $0.makes) } + [
+    static let lineWords: [SlashWord] = commands.filter { $0.word != "timer" && $0.word != "pull" }.map { SlashWord(word: $0.word, says: $0.makes) } + [
         SlashWord(word: "timer", says: "a timer (on the task, if one's named)"),
         SlashWord(word: "stopwatch", says: "a stopwatch (likewise)"),
         SlashWord(word: "pin", says: "a task kept at the top"),
         SlashWord(word: "idea", says: "a task put off into ideas"),
+        SlashWord(word: "pull", says: "a task found on canvas, the calendar or in email"),
+    ] + pickerWords
+    /// Words that open a chooser under the field: a day from a month, how it repeats, a list, a tag.
+    static let pickerWords: [SlashWord] = [
+        SlashWord(word: "due", says: "a day, picked from the month"),
+        SlashWord(word: "repeat", says: "how often it comes back"),
+        SlashWord(word: "move", says: "into a list"),
+        SlashWord(word: "tag", says: "a tag"),
     ]
+
+    /// The chooser's word being typed last ("essay /due", "/repeat "): its place in the text, and which.
+    static func picker(in input: String) -> (range: Range<String.Index>, word: String)? {
+        var end = input.endIndex
+        if input.last == " " { end = input.index(before: end) }
+        guard let slash = input[..<end].lastIndex(of: "/") else { return nil }
+        let word = input[input.index(after: slash)..<end].lowercased()
+        guard pickerWords.contains(where: { $0.word == word }) else { return nil }
+        if slash > input.startIndex, !input[input.index(before: slash)].isWhitespace { return nil }
+        return (slash..<input.endIndex, word)
+    }
+
+    /// The words without any chooser's word left in them.
+    static func withoutPickers(_ text: String) -> String {
+        guard text.contains("/") else { return text }
+        return text.replacingOccurrences(of: #"(?<!\S)/(due|repeat|move|tag)(?!\S)"#, with: "", options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: #"\s{2,}"#, with: " ", options: .regularExpression)
+    }
+
     /// After a task's words: what can go on it.
-    static let taskWords: [SlashWord] = [
+    static let taskWords: [SlashWord] = pickerWords + [
         SlashWord(word: "timer", says: "a timer on it (/timer 25m)"),
         SlashWord(word: "stopwatch", says: "a stopwatch on it"),
         SlashWord(word: "pin", says: "kept at the top"),
@@ -701,6 +739,8 @@ extension Quick {
             let q = parse(text, lists: lists, now: now, weekStart: weekStart)
             guard q.titleIsEmpty, let timer = q.timer else { return nil }
             return .timer(minutes: timer.minutes, stopwatch: timer.stopwatch)
+        case "pull":
+            return .pull(query: rest)
         default:
             return nil
         }

@@ -116,6 +116,8 @@ Keep every field you don't know. The format is the v3 format `TodStore.Boards` a
   - `source?`: where it came from (`toyl`, `iphone`, `email`, `calendar`, `cli`, `mcp`, `link`, `drop`…)
   - `email?: {account, id, from, subject, link?}`: the email it was pulled from (`source: "email"`)
   - `color?`: `"#rrggbb"`, the task's own color for its check circle (else its list's)
+  - (a list's `projects: [{id, name, notes?, parent?, color?}]`: `parent` puts one inside another, one deep;
+    `color` is a faint fill in its tasks' circles)
   - `canvas?: {id, course, url?, due?}`: the Canvas assignment it's for (`source: "canvas"`); `due` is Canvas's
     own last date, so a task moved by hand stays moved
   - `target?` (an aim): toyl no longer sets or shows it, but keep it

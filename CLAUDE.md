@@ -14,6 +14,8 @@ TOYL_HOME=/tmp/t toyl add "essay fri 5pm #cs"            # a scratch list
 TOYL_HOME=/tmp/t toyl __snapshot today /tmp/today.png   # the window, drawn offscreen
 TOYL_HOME=/tmp/t toyl __snapshot today /tmp/d.png detail:<id>   # one task's description alone
 TOYL_HOME=/tmp/t toyl __snapshot list:<id> /tmp/b.png kanban done details   # as a board, done ones shown, the description open
+TOYL_HOME=/tmp/t toyl __snapshot journal /tmp/j.png month                  # the journal (as a month)
+TOYL_HOME=/tmp/t toyl __snapshot today /tmp/p.png picker:<id>              # the day picker alone
 TOYL_HOME=/tmp/t toyl __keys                            # keys pressed in the window offscreen, each checked
 ```
 
@@ -100,7 +102,7 @@ It's the v3 format Oyl's to-do store reads, grown:
 - **Quick, small animations** (0.2–0.4s): a check pops and fades out, new rows slide in, counts roll.
 - **Places**: all (`anytime` inside; first, and where the window opens), inbox, today, in progress (`inProgress`:
   tasks in an "in progress" section, timers going first; a timer alone doesn't put a task there), ideas (loose ideas and
-  anything put off: `someday` in the file), timers, done (`logbook`: what's been checked off, by the day it was done,
+  anything put off: `someday` in the file), journal, timers, done (`logbook`: what's been checked off, by the day it was done,
   newest first). No upcoming in the window (the command line and agents can still ask for it). **No line of description under a place's title.**
 - **Panels** (`Panel`, `AppModel.panelOrder`): to-dos, details, calendar by default, dragged into any order by
   the grip at each one's top. The sidebar stays at the left edge. The line beside a panel resizes the one on the
@@ -188,6 +190,46 @@ It's the v3 format Oyl's to-do store reads, grown:
 - **Links** show as cards in the details only, never on rows.
 - **No sections in the window**: a list is one list (no "group by section", no "add a section"). Sections still
   exist in the file; "in progress" (swipe right) is one, shown as a ◐ on the task.
+- **The journal** (`JournalPage`, `journal` in toyl.json: `{id, day, text, importance, createdAt, updatedAt}`): a
+  few words for a day, each a small strip of paper (`Strip`: a shade whiter than the page, a hairline, a breath of
+  shadow) in the collection, the latest first, by day. Written at the top (Return files it; the day chip picks
+  another day; three marks for how much it matters, 0 by default to 3, a click goes up one). A double-click changes a
+  strip's words; right-click: another day, how much it matters, delete. The header's grid icon shows a month
+  (`JournalMonth`: a mark for each strip, gold for what matters); a day there shows its strips alone.
+  `toyl journal`, MCP `add_journal_entry`, `list_journal`, `update_journal_entry`.
+- **Choosers in slash words** (`Quick.pickerWords`, `SlashPick.panel`, `SlashChooser`): /due (a month), /repeat,
+  /move (a list), /tag. In quick add and the + lines the choice goes into the words as quick add reads them
+  (`SlashChoice.words`: "/feb3", "every week", "~list", "#tag"); in a title being changed it goes on the task at
+  once (`AppModel.choose`) and the word comes out. A chooser's word left unchosen never stays in a title.
+- **/pull** (`Lookup`, `Quick.Command.pull`, `AppModel.pull`, `toyl pull`, MCP `pull_item`): the one thing the
+  words describe, found on Canvas (its due day and time, its course's list, its link, a `canvas` link so pulls don't
+  repeat it), Google Calendar (its day, time, length, link) or Gmail (its subject, a day it names, its link). A word
+  naming the place ("canvas", "calendar", "email") looks only there. It must fit most of the words; one already
+  here is shown, not added again.
+- **A double-click on a task** with the calendar open shows the day it's due there (`clickWatch`: the first click
+  began changing its title, the second is caught); without the calendar, the title's typed in as usual.
+- **Right-click while a title's typed in** gives the same three things as the row (`PlainField(menu:)`,
+  `InkField.textView(_:menu:for:at:)`, `AppModel.taskMenuItems`), not the text's own menu.
+- **A title's written only if it was typed in** (`TitleEditor.touched`, `TaskDetail.titleTouched`): one changed in
+  the row isn't put back by old words still held in the description, or the other way round.
+- **A day set by hand** (a slash day, the picker, /due, a drag to a day, `toyl edit --due`) on a task that follows a
+  calendar event lets go of the event (`letGoOfFollowing`), which would otherwise take the day back.
+- **Checked off**, a task's subtasks are done too, and it leaves "in progress" (`Doc.setDone`).
+- **Sublists inside sublists** (`ProjectModel.parent`, `ListModel.projectTree`, `Doc.nestProject`): one deep, so a
+  list nests three times (a list, a sublist, one inside it). A sublist inside another has a smaller heading, set in,
+  its tasks set in too. Drag a sublist's heading onto the middle of another to put it inside (`columnDrop(nests:)`:
+  the middle third is inside, the thirds above and below are before and after); beside one, it goes to that one's level.
+- **Lists dragged onto lists** (the sidebar, all's headings, or a sublist's heading): the list becomes a sublist of
+  the other (`Doc.foldList`, `AppModel.foldList`): its tasks go along, its own sublists inside the new one, its color
+  the sublist's; the list goes. One undo step.
+- **Sublist colors** (`ProjectModel.color`, right-click a sublist's heading › color): a faint fill inside its tasks'
+  circles, whose ring is the list's color (`CheckCircle(fill:)`, `AppModel.fill`). One inside a sublist takes its
+  parent's and has no color of its own.
+- **A list's color for the whole list**: the page's view menu and the sidebar's color menu also offer "every task in
+  it this color" (`listColorEverywhere`: each task's own color comes off).
+- **The notes** in the description are as tall as their words (the same words, unseen, hold the room), never a
+  small box that scrolls.
+- **Folding a heading is instant** (no animation: rows put back with a transition could stay unseen in the lazy list).
 - **TickTick's ways, toyl's look**: where the owner's rules here don't say otherwise, the window works as TickTick
   does; it keeps toyl's face, colors, lower case and quiet. Where a rule here says otherwise (no priorities, three
   things on right-click, no upcoming, the gray line under a title, swipes), the rule wins.

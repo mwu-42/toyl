@@ -336,7 +336,195 @@ enum KeysTry {
             slashMenu()
             steady()
             board()
+            sublistEditing()
+            newThings()
             return finish()
+        }
+
+        /// The choosers (/due, /repeat, /move, /tag), checking off with subtasks and in progress,
+        /// lists folded into lists and sublists inside sublists, and the journal.
+        func newThings() {
+            model.leaveTyping()
+            model.addingTo = nil
+            model.place = .inbox
+            spin(0.3)
+            // /due: the chooser shows for the word typed whole, and what's picked goes in as quick add reads it.
+            check("/due typed: its chooser", Quick.picker(in: "essay /due")?.word == "due" && Quick.picker(in: "essay /due ")?.word == "due"
+                  && Quick.picker(in: "essay /dues") == nil && Quick.picker(in: "a/due") == nil)
+            let soon = Day.adding(10, to: Day.today()) ?? Day.today()
+            let said = SlashChoice.day(soon).words(model)
+            check("…a day picked reads back as that day", Quick.parse("essay " + said, lists: model.snap.lists, weekStart: model.snap.weekStart).due == soon, said)
+            check("…and an unchosen word isn't left in the title", Quick.parse("essay /due", lists: model.snap.lists).title == "essay"
+                  && Quick.edit("essay /repeat").title == "essay", Quick.parse("essay /due", lists: model.snap.lists).title)
+            let t = model.store.add({ var x = TaskDraft(title: "chosen"); x.listId = ListModel.inbox; x.time = "15:00"; x.due = Day.today(); return x }())
+            model.choose(.day(soon), for: t)
+            model.choose(.repeats(.weekly), for: t)
+            model.choose(.tag("reading"), for: t)
+            spin(0.3)
+            let chosen = model.snap.task(t)
+            check("choosing on a title: the day (its time kept), the repeat, the tag", chosen?.due == soon && chosen?.time == "15:00"
+                  && chosen?.repeats == .weekly && chosen?.hasTag("reading") == true, "\(String(describing: chosen))")
+            // Checked off with subtasks: they're done too, and it's out of in progress.
+            let list = model.newList("finish", rename: false, navigate: false)
+            let w = model.store.add({ var x = TaskDraft(title: "with steps"); x.listId = list; x.subtasks = ["one", "two"]; return x }())
+            model.toggleInProgress(w)
+            spin(0.3)
+            check("(in progress first)", model.snap.task(w).map(model.isInProgress) == true)
+            model.store.toggle([w])
+            spin(0.3)
+            let done = model.snap.task(w)
+            check("checked off: its subtasks done too, and out of in progress", done?.done == true && done?.subtasks.allSatisfy(\.done) == true
+                  && done.map(model.isInProgress) == false, "\(String(describing: done?.subtasks))")
+            // A list folded into another: a sublist of it, in its color, its sublists inside it.
+            let big = model.newList("big", rename: false, navigate: false)
+            let small = model.newList("small", rename: false, navigate: false)
+            let inner = model.newProject(in: small, name: "inner", rename: false, navigate: false)
+            let s1 = model.store.add({ var x = TaskDraft(title: "in small"); x.listId = small; return x }())
+            let s2 = model.store.add({ var x = TaskDraft(title: "in inner"); x.listId = small; x.project = inner; return x }())
+            // (Each change its own undo step: changes made in one go are one step.)
+            spin(0.3)
+            model.foldList(small, into: big)
+            spin(0.4)
+            let folded = model.snap.list(big)
+            let made = folded?.projects.first { $0.name == "small" }
+            check("a list dropped on a list: a sublist of it, with its tasks", model.snap.list(small) == nil && made != nil
+                  && model.snap.task(s1)?.listId == big && model.snap.task(s1)?.project == made?.id, "\(folded?.projects.map(\.name) ?? [])")
+            check("…its own sublists inside the new one", folded?.project(inner).flatMap { folded?.parent(of: $0) }?.id == made?.id
+                  && model.snap.task(s2)?.project == inner)
+            check("…in the list's color, a faint fill in their circles (inside ones take it too)", made?.color != nil
+                  && folded?.fill(of: inner) == made?.color && model.fill(model.snap.task(s2)!) != nil)
+            let other = model.newProject(in: big, name: "other", rename: false, navigate: false)
+            spin(0.3)
+            model.nestProject(other, in: big, under: inner)
+            spin(0.3)
+            check("nothing goes deeper than a sublist inside a sublist", model.snap.list(big)?.project(other)?.parent == made?.id,
+                  "\(String(describing: model.snap.list(big)?.project(other)?.parent))")
+            // The nesting, the sublist made, then the folding: one step each.
+            for _ in 0..<3 {
+                model.store.undoManager.undo()
+                spin(0.2)
+            }
+            spin(0.4)
+            check("…and ⌘z takes the folding back in one step", model.snap.list(small) != nil && model.snap.task(s1)?.listId == small,
+                  "\(model.snap.lists.map(\.name))")
+            // The journal: written, changed, deleted, and ⌘z.
+            model.place = .journal
+            spin(0.3)
+            model.addJournal("a quiet day", day: Day.today(), importance: 0)
+            spin(0.3)
+            let entry = model.snap.journal.first { $0.text == "a quiet day" }
+            check("the journal: a strip written for today", entry?.day == Day.today() && entry?.importance == 0)
+            if let entry {
+                model.updateJournal(entry.id, importance: 2)
+                model.updateJournal(entry.id, day: Day.adding(-1, to: Day.today()))
+                spin(0.3)
+                let changed = model.snap.journal.first { $0.id == entry.id }
+                check("…how much it matters, and another day", changed?.importance == 2 && changed?.day == Day.adding(-1, to: Day.today()))
+                model.deleteJournal(entry.id)
+                spin(0.3)
+                check("…deleted", !model.snap.journal.contains { $0.id == entry.id })
+                model.store.undoManager.undo()
+                spin(0.3)
+                check("…and ⌘z brings it back", model.snap.journal.contains { $0.id == entry.id })
+            }
+            check("the journal's writer takes Return and typing", field("journal") != nil)
+        }
+
+        /// A task in a sublist: a click on its title, typing, then Return (or a click on another task)
+        /// keeps what was typed. Folding its heading and opening it again shows its tasks as before.
+        func sublistEditing() {
+            model.leaveTyping()
+            model.addingTo = nil
+            model.selection = []
+            let list = model.newList("probe", rename: false, navigate: false)
+            let project = model.newProject(in: list, name: "essays", rename: false, navigate: false)
+            func add(_ title: String) -> String {
+                model.store.add({ var x = TaskDraft(title: title); x.listId = list; x.project = project; return x }())
+            }
+            let a = add("draft one"), b = add("draft two")
+            model.place = .list(list)
+            model.setGroup(.project, for: model.place)
+            model.setView(.list, for: model.place)
+            spin(0.5)
+            func titlePoint(_ id: String) -> NSPoint? {
+                model.editing = id
+                spin(0.4)
+                guard let title = field("title") else { return nil }
+                let point = title.convert(NSPoint(x: title.bounds.minX + 500, y: title.bounds.midY), to: nil)
+                escape()
+                spin(0.3)
+                return point
+            }
+            guard let pointA = titlePoint(a), let pointB = titlePoint(b) else { return check("a sublist's task: its title to click", false) }
+            orderIn()
+            func click(at point: NSPoint) {
+                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    if let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                      windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                        window.sendEvent(event)
+                    }
+                }
+                spin(0.5)
+            }
+            click(at: pointA)
+            check("a sublist's task: a click edits its title", model.editing == a && field("title")?.hasKeys == true, "\(String(describing: model.editing))")
+            // While it's typed in, a right-click offers the task's three things, not the text's menu.
+            if let editor = field("title")?.currentEditor() as? NSTextView,
+               let right = NSEvent.mouseEvent(with: .rightMouseDown, location: pointA, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                              windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                let titles = editor.menu(for: right)?.items.map(\.title) ?? []
+                check("…a right-click while typing: add subtask, duplicate, delete", titles == ["add subtask", "duplicate", "delete"], "\(titles)")
+            }
+            type(" x")
+            enter()
+            spin(0.3)
+            check("…and Return keeps what was typed", model.snap.task(a)?.title == "draft one x", model.snap.task(a)?.title ?? "")
+            click(at: pointB)
+            type(" y")
+            click(at: pointA)
+            spin(0.3)
+            check("…a click on another task keeps it too", model.snap.task(b)?.title == "draft two y", model.snap.task(b)?.title ?? "")
+            escape()
+            spin(0.3)
+            // A double-click on a task with the calendar open: the calendar shows its day.
+            var due = TaskPatch()
+            let day = Day.adding(9, to: Day.today()) ?? Day.today()
+            due.due = .some(day)
+            model.store.update(a, "due", due)
+            model.showCalendar = true
+            spin(0.6)
+            if let point = titlePoint(a) {
+                model.watchKeys(in: window) {}
+                // (Off screen nothing's hovered: as the pointer over it would say.)
+                model.hoveredTask = a
+                for (count, type) in [(1, NSEvent.EventType.leftMouseDown), (1, .leftMouseUp), (2, .leftMouseDown), (2, .leftMouseUp)] {
+                    if let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                      windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: 1) {
+                        NSApp.sendEvent(event)
+                    }
+                    spin(0.15)
+                }
+                spin(0.4)
+                check("a double-click on a task, the calendar open: its day shows there", model.shownDay == day && model.editing == nil,
+                      "\(model.shownDay) \(String(describing: model.editing))")
+            }
+            model.showCalendar = false
+            escape()
+            spin(0.3)
+            model.selection = []
+            spin(0.3)
+            if let heading = model.groups.first(where: { $0.projectId == project }), let before = shot() {
+                model.fold(heading)
+                spin(0.6)
+                model.fold(heading)
+                spin(0.8)
+                if let after = shot() {
+                    let (rows, _) = moved(before, after, outside: -10 ... -5)
+                    picture("fold-reopened")
+                    check("a heading folded and opened again shows its tasks as before", rows == 0 && model.visible.contains { $0.id == a }, "\(rows) rows differ")
+                }
+            }
+            window.orderOut(nil)
         }
 
         /// A list as a board (kanban): a column for each sublist, tasks moved between them, ← →;

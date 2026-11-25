@@ -46,9 +46,112 @@ struct SlashPick: Equatable {
 
     /// Escape: the menu goes, what's typed stays. False with no menu showing.
     mutating func close(_ text: String) -> Bool {
-        guard menu(text) != nil else { return false }
+        guard menu(text) != nil || panel(text) != nil else { return false }
         closedFor = text
         return true
+    }
+
+    /// A chooser's word typed last ("/due"): the chooser for it shows (until Escape, for this text).
+    func panel(_ text: String) -> (range: Range<String.Index>, word: String)? {
+        guard closedFor != text, menu(text) == nil else { return nil }
+        return Quick.picker(in: text)
+    }
+}
+
+/// What a chooser gives: a day, a repeat (or none), a list, a tag.
+enum SlashChoice: Equatable {
+    case day(String), repeats(TodRepeat?), list(String), tag(String)
+
+    /// As quick add would read it, to go in the words being typed: "/feb3" (or "2027-03-01", a
+    /// day a year or more off), "every week", "~cs106b", "#reading".
+    @MainActor func words(_ model: AppModel) -> String {
+        switch self {
+        case .day(let day):
+            let today = Day.today()
+            if day >= today, let ahead = Day.between(today, day), ahead < 330, let month = Int(day.dropFirst(5).prefix(2)), let date = Int(day.suffix(2)) {
+                return "/" + ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"][month - 1] + String(date)
+            }
+            return day
+        case .repeats(let rule): return rule?.phrase ?? ""
+        case .list(let id): return model.snap.list(id).map { "~" + $0.handle } ?? ""
+        case .tag(let tag): return "#" + tag
+        }
+    }
+}
+
+/// The chooser a word opens under the field: /due a month to click a day in, /repeat how often,
+/// /move a list, /tag a tag. Clicked, it's taken.
+struct SlashChooser: View {
+    @ObservedObject var model: AppModel
+    let word: String
+    /// The day it has now (a task's), marked in the month.
+    var day: String?
+    let pick: (SlashChoice) -> Void
+
+    static let row: CGFloat = 27
+
+    @MainActor static func size(_ word: String, model: AppModel) -> CGSize {
+        let rows: Int
+        switch word {
+        case "due": return CGSize(width: 268, height: 270)
+        case "repeat": rows = TodRepeat.allCases.count + 1
+        case "move": rows = min(lists(model).count, 9)
+        default: rows = min(max(model.snap.tags.count, 1), 9)
+        }
+        return CGSize(width: 240, height: CGFloat(rows) * row + 20)
+    }
+
+    @MainActor static func lists(_ model: AppModel) -> [ListModel] { model.snap.sidebarOrder.filter { !$0.archived && !$0.isDump } }
+
+    var body: some View {
+        Group {
+            switch word {
+            case "due":
+                MonthGrid(picked: day, weekStart: model.snap.weekStart) { pick(.day($0)) }
+            case "repeat":
+                rows([("never", SlashChoice.repeats(nil))] + TodRepeat.allCases.map { ($0.phrase, SlashChoice.repeats($0)) })
+            case "move":
+                rows(Self.lists(model).map { (model.display($0.displayName), SlashChoice.list($0.id)) })
+            default:
+                if model.snap.tags.isEmpty {
+                    Text("no tags yet").font(Theme.font(14)).foregroundStyle(Theme.faint).frame(height: Self.row)
+                } else {
+                    rows(model.snap.tags.map { ("#" + model.display($0.name), SlashChoice.tag($0.name)) })
+                }
+            }
+        }
+        .padding(10)
+        .frame(width: Self.size(word, model: model).width, height: Self.size(word, model: model).height, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.paper).shadow(color: .black.opacity(0.13), radius: 14, y: 5))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.rule))
+    }
+
+    private func rows(_ items: [(String, SlashChoice)]) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(items.indices, id: \.self) { index in
+                    ChooserRow(text: items[index].0) { pick(items[index].1) }
+                }
+            }
+        }
+        .scrollIndicators(.never)
+    }
+}
+
+/// One thing to choose: lit while it's pointed at.
+private struct ChooserRow: View {
+    let text: String
+    let take: () -> Void
+    @Local private var hovering = false
+
+    var body: some View {
+        Text(text).font(Theme.font(14.5)).foregroundStyle(Theme.ink).lineLimit(1)
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, minHeight: SlashChooser.row, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 6).fill(hovering ? Theme.selection : .clear))
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
+            .onTapGesture(perform: take)
     }
 }
 

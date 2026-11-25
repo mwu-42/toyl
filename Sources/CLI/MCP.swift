@@ -237,6 +237,30 @@ enum Tools {
             tool("pull_canvas", "pull assignments from canvas",
                  "Reads the owner's Canvas (if they've connected it) and brings what's due into toyl: each new assignment, quiz or graded discussion becomes a task due when Canvas says, in the list named like its course (else the inbox), with its Canvas link in the notes and a canvas field. Due dates Canvas moved move the task; ones submitted on Canvas are checked off.",
                  object(["dry_run": bool("say what would change, without changing it")]), idempotent: false),
+            tool("pull_item", "find something and add it as a task",
+                 "Looks for the one thing the words describe and adds it as a task, as the window's /pull does: an assignment on Canvas (its due day and time, its course's list, its Canvas link), an event on Google Calendar (its day and time, its link), or an email (its subject, a day it names, its link). A word in the query naming the place (\"canvas\", \"calendar\", \"email\") looks only there. One already in the list is returned rather than added twice. Nothing's added if nothing fits most of the words.",
+                 object(["query": string("what to look for, e.g. \"pwr rba final draft canvas\""),
+                         "dry_run": bool("say what would be added, without adding it")], required: ["query"]), idempotent: false),
+            tool("add_journal_entry", "write in the journal",
+                 "Adds a strip to the owner's journal: a few words for a day (today unless one's given: \"yesterday\", \"fri\", \"2026-12-01\"), with how much it matters, 0 (the usual) to 3.",
+                 object(["text": string("the words"), "day": string("the day it's for"),
+                         "importance": ["type": "integer", "description": "0 to 3 (0 if not given)"]], required: ["text"]), idempotent: false),
+            tool("list_journal", "read the journal",
+                 "The owner's journal entries, the latest day first: each {id, day, text, importance, written}. Narrow it to a day, or to those that matter at least so much.",
+                 object(["day": string("just this day"), "min_importance": ["type": "integer", "description": "only these and up (0 to 3)"]]), idempotent: true),
+            tool("update_journal_entry", "change or delete a journal entry",
+                 "Changes a journal entry's words, its day or how much it matters (0 to 3); or deletes it with delete: true.",
+                 object(["id": string("the entry's id"), "text": string("new words"), "day": string("another day"),
+                         "importance": ["type": "integer", "description": "0 to 3"], "delete": bool("delete it instead")], required: ["id"]), idempotent: true),
+            tool("update_project", "nest or color a sublist",
+                 "Puts a sublist (project) inside another sublist of the same list (one deep: a list, a sublist, one inside it), or back to the top with parent \"none\"; and/or sets its color (\"#rrggbb\", or \"none\"), a faint fill in its tasks' circles. A sublist inside another takes its parent's color.",
+                 object(["list": string("the list (by name or id)"), "project": string("the sublist (by name or id)"),
+                         "parent": string("the sublist to put it inside, or \"none\" for the top"),
+                         "color": string("\"#rrggbb\" or \"none\"")], required: ["list", "project"]), idempotent: true),
+            tool("list_into_sublist", "fold a list into another as a sublist",
+                 "Makes a whole list a sublist of another list (as dragging one list onto another does in the window): its tasks go along, its own sublists go inside the new one, its color becomes the sublist's, and the list itself goes. With under, it goes inside that sublist of the other list instead.",
+                 object(["list": string("the list to fold in"), "into": string("the list it goes into"),
+                         "under": string("a sublist of that list to put it inside")], required: ["list", "into"]), idempotent: false),
             tool("duplicate_task", "duplicate a task",
                  "Makes a copy of a task just under it in its list (as the window's duplicate): its title, day, list, sublist, tags, notes and subtasks (unticked ids of its own), without its calendar event, email or Canvas link, time spent, or place in a repeat.",
                  object(["task_id": string("the task's id (or its title)")], required: ["task_id"]), idempotent: false),
@@ -455,6 +479,40 @@ enum Tools {
             let dry = a["dry_run"] as? Bool ?? false
             let outcome = try Actions.pullCanvas(apply: !dry)
             return [(dry ? "would_add" : "added"): outcome.added, "moved": outcome.moved, "done_on_canvas": outcome.done, "sorted_into_lists": outcome.sorted]
+        case "pull_item":
+            let made = try Actions.pull(a["query"] as? String ?? "", apply: !(a["dry_run"] as? Bool ?? false))
+            var info: [String: Any] = ["from": made.found.source, "found": made.found.title, "said": made.said]
+            if let link = made.found.link { info["link"] = link }
+            if let task = made.task { info["task"] = Ops.json(task, in: try Actions.snapshot()) }
+            return info
+        case "add_journal_entry":
+            let made = try Actions.addJournal(a["text"] as? String ?? "", day: (a["day"] as? String).flatMap { $0.isEmpty ? nil : $0 },
+                                              importance: (a["importance"] as? NSNumber)?.intValue)
+            return ["entry": Ops.json(made)]
+        case "list_journal":
+            let snap = try Actions.snapshot()
+            let day = try (a["day"] as? String).flatMap { $0.isEmpty ? nil : $0 }.map { words -> String in
+                guard let found = Ops.anyDay(words, weekStart: snap.weekStart) else { throw Ops.Failure("“\(words)” isn't a day") }
+                return found
+            }
+            let least = (a["min_importance"] as? NSNumber)?.intValue ?? 0
+            return ["journal": snap.journal.filter { (day == nil || $0.day == day) && $0.importance >= least }.prefix(200).map(Ops.json)]
+        case "update_journal_entry":
+            guard let id = a["id"] as? String else { throw Ops.Failure("which entry?") }
+            let made = try Actions.updateJournal(id, text: a["text"] as? String, day: (a["day"] as? String).flatMap { $0.isEmpty ? nil : $0 },
+                                                 importance: (a["importance"] as? NSNumber)?.intValue, delete: a["delete"] as? Bool ?? false)
+            return made.map { ["entry": Ops.json($0)] } ?? ["deleted": id]
+        case "update_project":
+            guard let list = a["list"] as? String, let project = a["project"] as? String else { throw Ops.Failure("which list and sublist?") }
+            let made = try Actions.updateProject(list: list, name: project, under: a["parent"] as? String, color: a["color"] as? String)
+            let info: [String: Any] = ["list": made.list.displayName, "project": made.project.name,
+                                       "parent": made.project.parent.flatMap { made.list.project($0)?.name } ?? NSNull(), "color": made.project.color ?? NSNull()]
+            return info
+        case "list_into_sublist":
+            guard let list = a["list"] as? String, let into = a["into"] as? String else { throw Ops.Failure("which list, into which?") }
+            let made = try Actions.foldList(list, into: into, under: (a["under"] as? String).flatMap { $0.isEmpty ? nil : $0 })
+            let info: [String: Any] = ["list": made.list.displayName, "project": made.project?.name ?? NSNull(), "project_id": made.project?.id ?? NSNull()]
+            return info
         case "duplicate_task":
             guard let ref = (a["task_id"] as? String).flatMap({ $0.isEmpty ? nil : $0 }) else { throw Ops.Failure("which task?") }
             let copy = try Actions.duplicate(ref)

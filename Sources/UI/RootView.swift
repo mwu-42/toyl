@@ -417,7 +417,13 @@ struct SidebarRow: View {
             if again, let key = renameKey { model.renaming = key }
         }
         .modifier(SidebarDrag(model: model, payload: payload, name: name))
-        .columnDrop(model, lit: $targeted, inset: 10, accepts: accepts, reorders: { payload != nil && Drag.kind($0) == Drag.kind(payload) }) { items, spot in
+        .columnDrop(model, lit: $targeted, inset: 10, accepts: accepts, reorders: { payload != nil && Drag.kind($0) == Drag.kind(payload) },
+                    nests: nests) { items, spot in
+            if spot == .into, let item = items.first, Drag.kind(item) == "list", case .list(let target) = place {
+                // A list dropped onto the middle of another: a sublist of it now.
+                model.foldList(Drag.value(item), into: target)
+                return true
+            }
             if spot == .into { return drop(items) }
             return reorder(items, spot)
         }
@@ -441,6 +447,13 @@ struct SidebarRow: View {
         case .filter(let id): return "toyl-filter:" + id
         default: return AppModel.places.contains(place) ? "toyl-place:" + place.key : nil
         }
+    }
+
+    /// A list dragged onto the middle of one of your own lists goes inside it, as a sublist.
+    private func nests(_ dragging: String) -> Bool {
+        guard Drag.kind(dragging) == "list", case .list(let id) = place, Drag.value(dragging) != id,
+              model.snap.list(id).map({ !$0.isSpecial && !$0.archived }) ?? false else { return false }
+        return true
     }
 
     /// What it takes: its own kind (to reorder), and tasks or text where they can go.
@@ -515,6 +528,8 @@ struct SidebarRow: View {
                     ForEach(ListModel.palette, id: \.self) { color in
                         Button(color == list.color ? "● " + colorName(color) : colorName(color)) { model.setColor(color, list: id) }
                     }
+                    Divider()
+                    Button("every task in it this color") { model.listColorEverywhere(id) }
                 }
                 Menu("group") {
                     Button("none") { model.setGroup(nil, list: id) }
@@ -573,10 +588,7 @@ struct SidebarRow: View {
         }
     }
 
-    private func colorName(_ hex: String) -> String {
-        ["#3b5bdb": "blue", "#2f9bd6": "sky", "#14958a": "teal", "#4c9a6a": "green", "#7a9a2e": "olive", "#d19a1c": "mustard",
-         "#e8772e": "orange", "#c8553d": "brick", "#d6457a": "pink", "#9b4dca": "violet", "#6c5ce7": "indigo", "#5a5a5a": "graphite"][hex] ?? hex
-    }
+    private func colorName(_ hex: String) -> String { ListModel.colorName(hex) }
 
     private func drop(_ items: [String]) -> Bool {
         let ids = items.filter { $0.hasPrefix("toyl:") }.flatMap { $0.dropFirst(5).split(separator: ",").map(String.init) }
@@ -698,5 +710,13 @@ struct SidebarDrag: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+extension ListModel {
+    /// A palette color's name, as the menus say it.
+    static func colorName(_ hex: String) -> String {
+        ["#3b5bdb": "blue", "#2f9bd6": "sky", "#14958a": "teal", "#4c9a6a": "green", "#7a9a2e": "olive", "#d19a1c": "mustard",
+         "#e8772e": "orange", "#c8553d": "brick", "#d6457a": "pink", "#9b4dca": "violet", "#6c5ce7": "indigo", "#5a5a5a": "graphite"][hex] ?? hex
     }
 }

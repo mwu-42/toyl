@@ -110,6 +110,16 @@ enum Ops {
         return out
     }
 
+    /// A day as quick add reads one ("yesterday", "td", "in 3d", "fri", "2026-12-01").
+    static func anyDay(_ text: String, weekStart: Int) -> String? {
+        if let day = day(text, weekStart: weekStart) ?? nil { return day }
+        return Quick.parse("x " + text, lists: [], weekStart: weekStart).due
+    }
+
+    static func json(_ entry: JournalEntry) -> [String: Any] {
+        ["id": entry.id, "day": entry.day, "text": entry.text, "importance": entry.importance, "written": iso(entry.createdAt)]
+    }
+
     static func json(_ timer: TimerModel, in snap: Snapshot, now: Date = Date()) -> [String: Any] {
         var out: [String: Any] = ["id": timer.id, "label": timer.label, "kind": timer.kind.rawValue, "running": timer.isRunning,
                                   "worked_seconds": Int(timer.worked(at: now))]

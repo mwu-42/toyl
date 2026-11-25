@@ -278,8 +278,21 @@ enum Gmail {
             ids += (list["messages"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String }
             page = list["nextPageToken"] as? String
         } while page != nil && ids.count < 300
+        return try await messages(ids.filter { !skip.contains("gmail:" + $0) })
+    }
+
+    /// Mail that the words find (as Gmail's own search does), the newest first: a few, from the last
+    /// half year. For `/pull`.
+    static func search(_ words: [String], limit: Int = 8) async throws -> [MailMessage] {
+        let q = words.joined(separator: " ") + " newer_than:180d"
+        let list = try await get("users/me/messages", ["q": q, "maxResults": String(limit)])
+        return try await messages((list["messages"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String })
+    }
+
+    /// These messages, each as its sender, subject and gist.
+    private static func messages(_ ids: [String]) async throws -> [MailMessage] {
         var found: [MailMessage] = []
-        for id in ids where !skip.contains("gmail:" + id) {
+        for id in ids {
             let m = try await get("users/me/messages/\(id)", ["format": "metadata"],
                                   repeated: ["metadataHeaders": ["From", "Subject", "List-Unsubscribe", "List-Id", "Precedence"]])
             let headers = Dictionary(((m["payload"] as? [String: Any])?["headers"] as? [[String: Any]] ?? []).compactMap { h -> (String, String)? in

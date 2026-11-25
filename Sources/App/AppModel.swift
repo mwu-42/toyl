@@ -73,7 +73,7 @@ final class AppModel: ObservableObject {
     @Published var calendarZoom: CGFloat { didSet { defaults.set(Double(calendarZoom), forKey: "calendarZoom") } }
     /// The fixed places, as the sidebar has them (drag to reorder; ⌘1–6 follow).
     @Published var placeOrder: [Place] { didSet { defaults.set(placeOrder.map(\.key), forKey: "placeOrder") } }
-    static let places: [Place] = [.anytime, .inbox, .today, .inProgress, .ideas, .timers, .logbook]
+    static let places: [Place] = [.anytime, .inbox, .today, .inProgress, .ideas, .journal, .timers, .logbook]
     /// What's being dragged in the window (see `Drag`): set as a drag starts, so what it passes
     /// over can show where it'd go. Not watched: the rows it's over read it.
     var dragging: String?
@@ -193,7 +193,10 @@ final class AppModel: ObservableObject {
 
     func fold(_ group: TaskGroup) {
         let id = foldKey(group)
-        withAnimation(.snappy(duration: 0.25)) {
+        // At once, not animated: rows put back with a transition in the lazy list could stay unseen.
+        var quiet = Transaction()
+        quiet.disablesAnimations = true
+        withTransaction(quiet) {
             if folded.contains(id) {
                 folded.remove(id)
             } else {
@@ -383,6 +386,7 @@ final class AppModel: ObservableObject {
         case .logbook: return "done"
         case .ideas: return "ideas"
         case .timers: return "timers"
+        case .journal: return "journal"
         case .inProgress: return "in progress"
         case .search: return "everything"
         case .list(let id): return snap.list(id).map { display($0.displayName) } ?? "list"
@@ -400,6 +404,7 @@ final class AppModel: ObservableObject {
         case .logbook: return "checkmark.circle"
         case .ideas: return "lightbulb"
         case .timers: return "timer"
+        case .journal: return "book"
         case .inProgress: return "circle.lefthalf.filled"
         case .search: return "magnifyingglass"
         case .list: return "circle.fill"
@@ -411,7 +416,7 @@ final class AppModel: ObservableObject {
     /// How many a place has, for the sidebar: worked out once for each list and minute.
     func count(_ place: Place) -> Int {
         switch place {
-        case .logbook, .timers, .search: return 0
+        case .logbook, .timers, .search, .journal: return 0
         default:
             let stamp = "\(store.version)|\(Int(Date().timeIntervalSince1970 / 60))"
             if countsStamp != stamp {
@@ -514,6 +519,39 @@ final class AppModel: ObservableObject {
             return parts.joined(separator: " · ")
         case .timer(let minutes, let stopwatch):
             return stopwatch ? "a stopwatch" : minutes.map { Format.minutes($0) + " timer" } ?? "a timer"
+        case .pull(let query):
+            let (words, place) = Lookup.split(query)
+            if words.isEmpty { return "pull from canvas, the calendar or email" }
+            return "pull “" + words.joined(separator: " ") + "” from " + (place ?? "canvas, the calendar or email")
+        }
+    }
+
+    /// `/pull <words>`: the thing they describe, looked for (Canvas, the calendar, email) and brought
+    /// in as a task with its day, its list and a link back; one already here is shown instead.
+    /// `quiet` (from the phone): nothing on the Mac moves to show it.
+    func pull(_ query: String, quiet: Bool = false) {
+        let (words, _) = Lookup.split(query)
+        guard !words.isEmpty else { banner = "say what to pull: /pull pwr rba final draft canvas"; return }
+        banner = "looking for “" + words.joined(separator: " ") + "”…"
+        let snap = self.snap
+        Task { @MainActor in
+            do {
+                let found = try await Lookup.find(query, snap: snap)
+                if let existing = found.existing, self.snap.task(existing) != nil {
+                    if !quiet { reveal(task: existing) }
+                    banner = "already here: “" + found.title + "”"
+                    return
+                }
+                var draft = found.draft
+                if draft.newListName != nil { draft.newListId = UID.make() }
+                var id = ""
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) { id = store.add(draft) }
+                if !quiet { reveal(task: id) }
+                banner = "pulled “" + found.title + "” from " + found.source
+                    + (draft.due.map { " · " + Format.day($0) + (draft.time.map { " " + Format.time($0) } ?? "") } ?? "")
+            } catch {
+                banner = (error as? Ops.Failure)?.description ?? "\(error)"
+            }
         }
     }
 
@@ -561,6 +599,9 @@ final class AppModel: ObservableObject {
             }
             calendarForm = calendar.form(title: title, due: due, time: time, minutes: minutes)
             return true
+        case .pull(let query):
+            pull(query, quiet: quiet)
+            return false
         case .timer(let minutes, let stopwatch):
             timers.start(task: nil, minutes: minutes.map(Double.init), stopwatch: stopwatch, label: stopwatch ? "stopwatch" : "timer")
             banner = stopwatch ? "stopwatch going" : (minutes.map { Format.minutes($0) + " timer going" } ?? "timer going")
@@ -801,10 +842,11 @@ final class AppModel: ObservableObject {
 
     func setDue(_ day: String?, for ids: [String]? = nil) {
         let ids = ids ?? targets
-        store.update(ids, day == nil ? "no date" : "reschedule") { task in
+        store.update(ids, day == nil ? "no date" : "reschedule") { [self] task in
             var p = TaskPatch()
             p.due = .some(day)
             p.target = .some(nil)
+            letGoOfFollowing(&p, task)
             if day == nil { p.time = .some(nil) }
             if day != nil { p.someday = false }
             return p
@@ -828,6 +870,30 @@ final class AppModel: ObservableObject {
         withAnimation(.easeInOut(duration: 0.22)) {
             store.update(ids, put ? "to ideas" : "out of ideas") { _ in var p = TaskPatch(); p.someday = put; return p }
         }
+    }
+
+    /// A task's right-click menu, as an AppKit menu (for a title being typed in, whose text would
+    /// otherwise offer its own): the same three things as the row's. `leave` is run first (the title
+    /// being typed is kept, or let go of before a delete).
+    func taskMenuItems(_ id: String, leave: @escaping (_ keep: Bool) -> Void) -> [NSMenuItem] {
+        guard let task = snap.task(id) else { return [] }
+        var items: [NSMenuItem] = []
+        if !task.done {
+            items.append(ActionItem("add subtask") { [weak self] in
+                leave(true)
+                self?.selection = [id]
+                withAnimation(.snappy(duration: 0.2)) { self?.addingSublist = id }
+            })
+        }
+        items.append(ActionItem("duplicate") { [weak self] in
+            leave(true)
+            self?.duplicate([id])
+        })
+        items.append(ActionItem("delete") { [weak self] in
+            leave(false)
+            self?.delete([id])
+        })
+        return items
     }
 
     /// A copy of each, just under it (the copies selected). One undo step.
@@ -863,6 +929,7 @@ final class AppModel: ObservableObject {
         }
         if edit.pinned { p.pinned = true }
         if edit.someday { p.someday = true }
+        letGoOfFollowing(&p, current)
         if !p.isEmpty {
             withAnimation(.easeInOut(duration: 0.22)) { store.update(id, edit.says ? "change" : "rename", p) }
         }
@@ -870,6 +937,42 @@ final class AppModel: ObservableObject {
             timer(task, minutes: ask.minutes.map(Double.init), stopwatch: ask.stopwatch)
         }
         return title.isEmpty ? current.title : title
+    }
+
+    /// A chooser's choice (/due, /repeat, /move, /tag) put on a task whose title's being typed in.
+    func choose(_ choice: SlashChoice, for id: String) {
+        guard let task = snap.task(id) else { return }
+        var p = TaskPatch()
+        let name: String
+        switch choice {
+        case .day(let day):
+            p.due = .some(day)
+            p.target = .some(nil)
+            p.someday = false
+            letGoOfFollowing(&p, task)
+            name = "reschedule"
+        case .repeats(let rule):
+            p.repeats = .some(rule)
+            if rule != nil {
+                if task.due == nil { p.due = .some(Day.today()) }
+                p.someday = false
+            }
+            name = "repeat"
+        case .list(let list):
+            p.listId = list
+            name = "move"
+        case .tag(let tag):
+            p.addTags = [tag]
+            name = "tag"
+        }
+        withAnimation(.snappy(duration: 0.22)) { store.update(id, name, p) }
+    }
+
+    /// A day or time set by hand on a task that follows a calendar event: it lets go of the event (else
+    /// the event's day would take its place again). The event stays on the calendar as it is.
+    func letGoOfFollowing(_ p: inout TaskPatch, _ task: TaskModel?) {
+        guard let task, task.event?.follows == true, p.due != nil || p.time != nil, p.event == nil else { return }
+        p.event = .some(nil)
     }
 
     /// Starts a timer on a task: a countdown of `minutes` (its own length, else the usual), or a stopwatch.
@@ -1018,6 +1121,74 @@ final class AppModel: ObservableObject {
         return Theme.color(hex: list.color)
     }
 
+    /// The faint fill in a task's circle: its sublist's color (or, inside one, that one's).
+    func fill(_ task: TaskModel) -> Color? {
+        snap.list(task.listId)?.fill(of: task.project).map { Theme.color(hex: $0) }
+    }
+
+    // MARK: - the journal
+
+    /// The journal shown as a month (else as its strips, the latest first).
+    @Published var journalMonth: Bool = Paths.defaults.bool(forKey: "journal.month") {
+        didSet { Paths.defaults.set(journalMonth, forKey: "journal.month") }
+    }
+    /// The day picked in the journal's month (nil: every day).
+    @Published var journalDay: String?
+
+    /// A strip written into the journal, for a day, with how much it matters (0 to 3).
+    func addJournal(_ text: String, day: String, importance: Int) {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        let id = UID.make()
+        let now = Date()
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+            store.change("journal") { $0.addJournal(text, day: day, importance: importance, id: id, now: now) }
+        }
+    }
+
+    func updateJournal(_ id: String, text: String? = nil, day: String? = nil, importance: Int? = nil) {
+        withAnimation(.snappy(duration: 0.22)) {
+            store.change(text != nil ? "journal words" : day != nil ? "journal day" : "importance") {
+                $0.updateJournal(id, text: text, day: day, importance: importance)
+            }
+        }
+    }
+
+    func deleteJournal(_ id: String) {
+        withAnimation(.easeInOut(duration: 0.22)) { store.change("delete") { $0.deleteJournal(id) } }
+        banner = "deleted"
+    }
+
+    /// The journal's strips shown: the day picked in the month (if one is), matching the filter.
+    var journalShown: [JournalEntry] {
+        let words = filter.lowercased().split(separator: " ").map(String.init)
+        return snap.journal.filter { entry in
+            (journalDay == nil || entry.day == journalDay) && words.allSatisfy { entry.text.lowercased().contains($0) }
+        }
+    }
+
+    /// A sublist put inside another (or, nil, out to the top): one step.
+    func nestProject(_ id: String, in list: String, under parent: String?) {
+        withAnimation(.snappy(duration: 0.25)) { store.change(parent == nil ? "out of the sublist" : "into the sublist") { $0.nestProject(id, in: list, under: parent) } }
+    }
+
+    /// A sublist's own color (nil: none).
+    func setProjectColor(_ color: String?, project id: String, in list: String) {
+        store.change("sublist color") { $0.setProjectColor(id, in: list, color: color) }
+    }
+
+    /// A list dragged onto another: it's a sublist of it now (inside `under`, if it was dropped on a
+    /// sublist), its tasks with it. One step; the window goes to the list it went into.
+    func foldList(_ source: String, into target: String, under parent: String? = nil) {
+        guard source != target, let from = snap.list(source), !from.isSpecial, let into = snap.list(target), !into.isDump else { return }
+        let id = UID.make()
+        withAnimation(.snappy(duration: 0.3)) {
+            store.change("into “\(into.displayName)”") { $0.foldList(source, into: target, under: parent, id: id) }
+        }
+        if place == .list(source) { place = target == ListModel.inbox ? .inbox : .list(target) }
+        banner = "“\(display(from.displayName))” is a sublist of “\(display(into.displayName))” now"
+    }
+
     /// The colors a task can take: its list's in three shades, then the rest.
     func colorChoices(_ task: TaskModel) -> [String] {
         let base = snap.list(task.listId).flatMap { $0.isSpecial ? nil : $0.color }
@@ -1026,6 +1197,13 @@ final class AppModel: ObservableObject {
     }
 
     func setColor(_ color: String, list id: String) { store.change("color") { $0.updateList(id, color: color) } }
+
+    /// The whole list in its color: each of its tasks' own colors taken off (one step).
+    func listColorEverywhere(_ id: String) {
+        let colored = snap.tasks.filter { $0.listId == id && $0.color != nil }.map(\.id)
+        guard !colored.isEmpty else { return }
+        store.update(colored, "list color") { _ in var p = TaskPatch(); p.color = .some(nil); return p }
+    }
 
     // MARK: - projects
 
@@ -1373,7 +1551,7 @@ final class AppModel: ObservableObject {
         switch panel {
         case .tasks: return showTasks
         case .calendar: return showCalendar
-        case .details: return showInspector && place != .timers
+        case .details: return showInspector && place != .timers && place != .journal
         }
     }
 
@@ -1402,10 +1580,11 @@ final class AppModel: ObservableObject {
                 let ids = item.dropFirst(5).split(separator: ",").map(String.init).filter { snap.task($0) != nil }
                 guard !ids.isEmpty else { continue }
                 withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-                    store.update(ids, time == nil ? "reschedule" : "time") { _ in
+                    store.update(ids, time == nil ? "reschedule" : "time") { [self] task in
                         var p = TaskPatch()
                         p.due = .some(day)
                         p.target = .some(nil)
+                        letGoOfFollowing(&p, task)
                         if !keepTime { p.time = .some(time) }
                         p.someday = false
                         return p
@@ -1439,7 +1618,7 @@ final class AppModel: ObservableObject {
     // MARK: - the keys
 
     /// The field the window's Return and typing go to: quick add, or the timers page's field.
-    private var quickName: String { place == .timers ? "timer" : "quick" }
+    private var quickName: String { place == .timers ? "timer" : place == .journal ? "journal" : "quick" }
 
     /// Lets go of the keys from whatever field has them, so the list has them.
     func leaveTyping() { Keys.letGo() }
@@ -1475,8 +1654,19 @@ final class AppModel: ObservableObject {
         clickWatch = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self, weak window] event in
             guard let self, let window, event.window === window else { return event }
             let triple = event.type == .leftMouseDown && event.clickCount == 3
+            let double = event.type == .leftMouseDown && event.clickCount == 2
             let taken = MainActor.assumeIsolated {
                 DropLine.shared.settle()
+                // A double-click on a task (its first click began changing its title) with the calendar
+                // open: the calendar shows the day it's due. Without the calendar (or a day), the title's typed in.
+                if double, self.showCalendar, let id = self.hoveredTask, self.editing == id,
+                   let due = self.snap.task(id)?.due {
+                    self.editing = nil
+                    self.selection = [id]
+                    self.anchor = id
+                    withAnimation(.snappy(duration: 0.25)) { self.showDay(due) }
+                    return true
+                }
                 if triple, let id = self.hoveredTask, let task = self.snap.task(id), !task.done {
                     self.editing = nil
                     self.selection = [id]
@@ -1506,7 +1696,7 @@ final class AppModel: ObservableObject {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         if flags.contains(.command) || flags.contains(.control) { return false }
         let shift = flags.contains(.shift)
-        let list = showTasks && place != .timers
+        let list = showTasks && place != .timers && place != .journal
         switch event.keyCode {
         case 36, 76: // return, enter
             editing = nil

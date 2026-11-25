@@ -189,3 +189,35 @@ When it's taken in, write `10` into `~/Oyl/.toyl-sync`.
     pin, as toyl does, so the two apps agree.
 
 When it's taken in, write `11` into `~/Oyl/.toyl-sync`.
+
+## 12 · 2026-11-25 · the journal, sublists inside sublists and their colors, lists folded into lists, /pull
+
+- **The journal**: toyl.json may have `journal: [{id, day, text, importance, createdAt, updatedAt}]` at the top: a few
+  words for a day (`day` "yyyy-mm-dd"), `importance` 0 to 3 (0 the usual), moments in ms. Keep it as any key you
+  don't know. New: `toyl journal [--day D] [--importance N]`, `toyl journal add <words> [--day D] [--importance 0-3]`,
+  `toyl journal edit|rm <id>`; MCP `add_journal_entry`, `list_journal`, `update_journal_entry`. A new place in the
+  window, "journal" (place key `journal`).
+- **Sublists inside sublists**: a list's `projects` entries may have `parent` (another project's id in the same
+  list; only one deep) and `color` ("#rrggbb", a faint fill in its tasks' circles; one with a parent shows its
+  parent's). Deleting a project brings those inside it out to where it was. New: `toyl project nest <list> <name>
+  --under <sublist|none>`, `toyl project color <list> <name> --color #hex|none`; MCP `update_project`; `toyl
+  projects --json` has `parent` and `color`.
+- **A list folded into another** (dragged onto it in the window; `toyl project fold <list> <into> [--under
+  <sublist>]`; MCP `list_into_sublist`): a new project in the other list named like the list, in its color; the
+  list's own projects inside it; every task of the list moved over (`listId`, its first section, `project`); the
+  list itself removed (as `delete list`, its id gone from `order`).
+- **Checking off in toyl** now ticks a task's subtasks too and moves it out of an "in progress" section (to its
+  list's first other section).
+- **A day set by hand on a task that follows an event** (`event.follows: true`) now drops `event` from it, in the
+  window and with `toyl edit --due`, so the event no longer takes the day back.
+- **/pull** (in quick add, the + lines, quick entry and the phone's add; `toyl pull <words> [--dry-run]`; MCP
+  `pull_item`): finds an assignment on Canvas, an event on Google Calendar or an email and adds it as an ordinary
+  task: `source` "canvas" (with `canvas: {id, course, url, due}`), "calendar" or "email" (with `email`), its link in
+  `notes`. Nothing new in the format.
+- What Oyl should do:
+  - Keep `journal`, and a project's `parent` and `color`, when it writes the file back (as any field it doesn't know).
+  - If Oyl shows a list's projects, it may show one with a `parent` under its parent, and may tint its tasks' circles
+    faintly with the project's (or its parent's) `color`. Optional.
+  - If Oyl checks tasks off itself, it may tick their subtasks and leave "in progress" the same way. Optional.
+
+When it's taken in, write `12` into `~/Oyl/.toyl-sync`.

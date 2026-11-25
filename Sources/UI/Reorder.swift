@@ -51,11 +51,14 @@ extension View {
     /// is dropped into it, and `lit` is on while it's over.
     /// `sideways`: things in a row (a board's columns): before or after by the left or right half,
     /// the line upright.
+    /// `nests`: what can also go inside it (a list onto a list): the middle third is inside, the
+    /// thirds above and below it are before and after.
     func columnDrop(_ model: AppModel, lit: Binding<Bool>? = nil, inset: CGFloat = 6, sideways: Bool = false,
                     accepts: @escaping (String) -> Bool = { _ in true },
                     reorders: @escaping (String) -> Bool,
+                    nests: @escaping (String) -> Bool = { _ in false },
                     drop: @escaping (_ items: [String], _ spot: RowSpot) -> Bool) -> some View {
-        modifier(ColumnDrop(model: model, lit: lit, inset: inset, sideways: sideways, accepts: accepts, reorders: reorders, drop: drop))
+        modifier(ColumnDrop(model: model, lit: lit, inset: inset, sideways: sideways, accepts: accepts, reorders: reorders, nests: nests, drop: drop))
     }
 }
 
@@ -128,6 +131,7 @@ private struct ColumnDrop: ViewModifier {
     let sideways: Bool
     let accepts: (String) -> Bool
     let reorders: (String) -> Bool
+    let nests: (String) -> Bool
     let drop: ([String], RowSpot) -> Bool
     @Local private var size: CGSize = .zero
     @Local private var spot: RowSpot?
@@ -152,7 +156,7 @@ private struct ColumnDrop: ViewModifier {
                 }
             }
             .onDrop(of: [.plainText], delegate: Delegate(model: model, me: me, size: size, sideways: sideways, accepts: accepts,
-                                                         reorders: reorders, drop: drop, spot: $spot, lit: lit))
+                                                         reorders: reorders, nests: nests, drop: drop, spot: $spot, lit: lit))
             // A drag's over (here or anywhere): nothing's left showing where it'd have gone.
             .onChange(of: line.ended) { _, _ in
                 spot = nil
@@ -167,12 +171,22 @@ private struct ColumnDrop: ViewModifier {
         let sideways: Bool
         let accepts: (String) -> Bool
         let reorders: (String) -> Bool
+        let nests: (String) -> Bool
         let drop: ([String], RowSpot) -> Bool
         @Binding var spot: RowSpot?
         let lit: Binding<Bool>?
 
         private func edge(_ info: DropInfo) -> RowSpot {
             sideways ? (info.location.x < size.width / 2 ? .above : .below) : (info.location.y < size.height / 2 ? .above : .below)
+        }
+
+        /// Where it goes for this drag: inside (the middle third, for what nests), else above or below.
+        private func spot(_ info: DropInfo, for dragging: String) -> RowSpot {
+            if nests(dragging) {
+                let along = sideways ? info.location.x / max(size.width, 1) : info.location.y / max(size.height, 1)
+                if along > 1.0 / 3, along < 2.0 / 3 { return .into }
+            }
+            return reorders(dragging) ? edge(info) : .into
         }
 
         /// Not one it takes: it steps aside, so what's around it can take it (a task over a
@@ -200,7 +214,7 @@ private struct ColumnDrop: ViewModifier {
                 DropLine.shared.light(me, false)
                 return DropProposal(operation: .forbidden)
             }
-            spot = reorders(dragging) ? edge(info) : .into
+            spot = spot(info, for: dragging)
             if spot == .into { DropLine.shared.clear(me) } else { DropLine.shared.take(me) }
             lit?.wrappedValue = spot == .into
             DropLine.shared.light(me, spot == .into)
@@ -215,13 +229,14 @@ private struct ColumnDrop: ViewModifier {
         }
 
         func performDrop(info: DropInfo) -> Bool {
-            let at = edge(info)
+            let dragged = self.dragging
+            let at = spot(info, for: dragged)
             DropLine.shared.end()
             spot = nil
             lit?.wrappedValue = false
             let providers = info.itemProviders(for: [.plainText])
             guard !providers.isEmpty else { return false }
-            let model = model, reorders = reorders, accepts = accepts, drop = drop
+            let model = model, reorders = reorders, nests = nests, accepts = accepts, drop = drop
             let collected = Collected()
             let group = DispatchGroup()
             for provider in providers {
@@ -237,7 +252,7 @@ private struct ColumnDrop: ViewModifier {
                     let items = collected.items
                     // What's really dropped decides (what the window thought was being dragged may be old).
                     guard let first = items.first, accepts(first) else { return }
-                    _ = drop(items, reorders(first) ? at : .into)
+                    _ = drop(items, at == .into || reorders(first) || nests(first) ? at : .into)
                 }
             }
             return true

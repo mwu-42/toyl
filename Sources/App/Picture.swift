@@ -8,7 +8,7 @@ import SwiftUI
 enum Picture {
     static func run(_ given: [String]) -> Int32 {
         // Words that can go with any of the others: the place as a board, done ones shown, the description open.
-        let extras: Set<String> = ["kanban", "done", "details"]
+        let extras: Set<String> = ["kanban", "done", "details", "month"]
         let arguments = given.filter { !extras.contains($0) }
         guard !Paths.isReal, arguments.count >= 2 else {
             FileHandle.standardError.write(Data("toyl: __snapshot needs TOYL_HOME, a place and a file\n".utf8))
@@ -28,6 +28,7 @@ enum Picture {
             model.showInspector = given.contains("details")
             if given.contains("kanban") { model.setView(.kanban, for: model.place) }
             if given.contains("done") { model.showDone = true }
+            model.journalMonth = given.contains("month")
             if arguments.count >= 3, arguments[2].hasPrefix("select:") { model.selection = [String(arguments[2].dropFirst(7))] }
             // The description alone, for a task (without showing it in the window, which is kept as a setting).
             if arguments.count >= 3, arguments[2].hasPrefix("detail:") { model.selection = [String(arguments[2].dropFirst(7))] }

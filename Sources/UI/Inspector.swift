@@ -49,6 +49,9 @@ struct TaskDetail: View {
     @FocusState private var notesFocused: Bool
     /// The title being typed in: a change from elsewhere doesn't overwrite it.
     @Local private var typingTitle = false
+    /// Something's been typed into the title (only then is it written: one changed in the row
+    /// meanwhile isn't put back by the old words still held here).
+    @Local private var titleTouched = false
     @Local private var slash = SlashPick(editing: true)
     @Local private var picking = false
 
@@ -79,7 +82,11 @@ struct TaskDetail: View {
                                onBegin: { typingTitle = true },
                                onEnd: { typingTitle = false; commitTitle() },
                                marks: typingTitle ? Quick.edit(title, weekStart: model.snap.weekStart).marks : [],
-                               wraps: true)
+                               wraps: true,
+                               menu: { model.taskMenuItems(task.id) { keep in
+                                   if keep { commitTitle() } else { titleTouched = false; title = task.title }
+                                   model.leaveTyping()
+                               } })
                         // A long title wraps onto more lines, rather than being cut off.
                         .fixedSize(horizontal: false, vertical: true)
                         // "/": days and what goes on a task, in a menu under it.
@@ -92,9 +99,22 @@ struct TaskDetail: View {
                                     }
                                 }
                                 .offset(y: 30)
+                            } else if typingTitle, let panel = slash.panel(title) {
+                                Floating(size: SlashChooser.size(panel.word, model: model)) {
+                                    SlashChooser(model: model, word: panel.word, day: task.due) { choice in
+                                        model.choose(choice, for: task.id)
+                                        title.replaceSubrange(panel.range, with: "")
+                                        title = title.trimmingCharacters(in: .whitespaces)
+                                        InkField.named("detail-title")?.takeKeys()
+                                    }
+                                }
+                                .offset(y: 30)
                             }
                         }
-                        .onChange(of: title) { _, now in slash.typed(now) }
+                        .onChange(of: title) { _, now in
+                            slash.typed(now)
+                            if typingTitle, now != task.title { titleTouched = true }
+                        }
                         .onAppear { slash.weekStart = model.snap.weekStart }
                 }
                 notesEditor
@@ -134,7 +154,7 @@ struct TaskDetail: View {
 
     /// What's changed elsewhere (the command line, an agent, Oyl), shown unless it's being typed in.
     private func refill() {
-        if !typingTitle { title = task.title }
+        if !typingTitle || !titleTouched { title = task.title }
         if !notesFocused { notes = task.notes }
     }
 
@@ -149,7 +169,7 @@ struct TaskDetail: View {
     private func topBar(now: Date) -> some View {
         let late = task.isLate(at: now)
         return HStack(spacing: 12) {
-            CheckCircle(done: model.isDone(task), size: 20, ring: model.ring(task))
+            CheckCircle(done: model.isDone(task), size: 20, ring: model.ring(task), fill: model.fill(task))
                 .onTapGesture { model.complete([task.id]) }
                 .help(task.done ? "uncheck" : "check off")
             Button { picking.toggle() } label: {
@@ -339,18 +359,30 @@ struct TaskDetail: View {
                 }
             }
             if editingNotes || notesFocused || NoteLinks.links(in: notes).isEmpty {
-                // Plain, under the title (as TickTick's description is): no box round it.
-                TextEditor(text: $notes)
-                    .font(Theme.font(15.5))
-                    .scrollContentBackground(.hidden)
-                    .focused($notesFocused)
-                    .frame(minHeight: 70)
-                    .padding(.horizontal, -5)
-                    .overlay(alignment: .topLeading) {
-                        if notes.isEmpty && !notesFocused {
-                            Text("notes").font(Theme.font(15.5)).foregroundStyle(Theme.faint).allowsHitTesting(false)
-                        }
+                // Plain, under the title (as TickTick's description is): no box round it. As tall as
+                // its words (the same words, unseen, hold the room), so long notes show whole,
+                // opened again too, rather than scrolling in a small box.
+                ZStack(alignment: .topLeading) {
+                    Text(notes.isEmpty ? " " : notes + "\n")
+                        .font(Theme.font(15.5))
+                        .padding(.vertical, 1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .opacity(0)
+                        .allowsHitTesting(false)
+                    TextEditor(text: $notes)
+                        .font(Theme.font(15.5))
+                        .scrollContentBackground(.hidden)
+                        .scrollDisabled(true)
+                        .focused($notesFocused)
+                        .padding(.horizontal, -5)
+                }
+                .frame(minHeight: 70, alignment: .topLeading)
+                .overlay(alignment: .topLeading) {
+                    if notes.isEmpty && !notesFocused {
+                        Text("notes").font(Theme.font(15.5)).foregroundStyle(Theme.faint).allowsHitTesting(false)
                     }
+                }
             } else {
                 RenderedNotes(text: notes) { startEditingNotes() }
                     .transition(.opacity)
@@ -455,9 +487,11 @@ struct TaskDetail: View {
 
     /// What's typed, kept: slash words in it (a day, /pin, /idea, a timer) do that, and come out.
     private func commitTitle() {
+        guard titleTouched else { title = model.snap.task(task.id)?.title ?? task.title; return }
+        titleTouched = false
         let text = title.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { title = task.title; return }
-        guard text != task.title else { return }
+        guard text != model.snap.task(task.id)?.title else { return }
         title = model.retitle(task.id, to: text) ?? task.title
     }
 
@@ -777,6 +811,7 @@ struct DuePicker: View {
                 p.due = .some(day)
                 p.target = .some(nil)
                 p.someday = false
+                model.letGoOfFollowing(&p, task)
                 model.store.update(task.id, "reschedule", p)
                 done()
             }
@@ -809,6 +844,7 @@ struct DuePicker: View {
                         var p = TaskPatch()
                         p.due = .some(nil)
                         p.time = .some(nil)
+                        model.letGoOfFollowing(&p, task)
                         model.store.update(task.id, "no date", p)
                         done()
                     }
@@ -827,6 +863,7 @@ struct DuePicker: View {
             p.due = .some(due)
             p.target = .some(nil)
             p.someday = false
+            model.letGoOfFollowing(&p, task)
             model.store.update(task.id, "reschedule", p)
             done()
         } label: {
@@ -865,6 +902,7 @@ struct DuePicker: View {
             p.someday = false
         }
         typed = ""
+        model.letGoOfFollowing(&p, task)
         model.store.update(task.id, "reschedule", p)
         done()
     }
@@ -877,6 +915,7 @@ struct DuePicker: View {
         p.time = .some(time)
         if time != nil, task.due == nil { p.due = .some(Day.today()) }
         if time != nil { p.someday = false }
+        model.letGoOfFollowing(&p, task)
         model.store.update(task.id, "time", p)
         timeText = time.map(Format.time) ?? ""
     }
