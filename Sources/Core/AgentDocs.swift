@@ -28,7 +28,7 @@ enum AgentDocs {
         2. **The command line**: `toyl` (or `\(program)`). Add `--json` for JSON.
            - `toyl today`, `toyl inbox`, `toyl upcoming`, `toyl ls [filter]`, `toyl show <id>`, `toyl lists`, `toyl tags`, `toyl agenda`
            - `toyl add "essay draft fri 5pm #cs ~2h"` (read as quick add reads it, below)
-           - `toyl done <id or title>`, `toyl undo <id>`, `toyl rm <id>`
+           - `toyl done <id or title>`, `toyl undo <id>`, `toyl rm <id>`, `toyl duplicate <id>` (MCP `duplicate_task`: a copy just under it)
            - `toyl edit <id> --title … --due fri --time 17:00 --list cs --tag +reading --tag -old --notes … --pin --someday --repeat weekly --duration 45m`
            - `toyl merge <list> [into]`: fold one list into another (the inbox, if none's named)
            - `toyl timer start <id> [25m]`, `toyl timer stop`, `toyl timers`
@@ -85,6 +85,18 @@ enum AgentDocs {
         Canvas, it's checked off; moved there, it moves. `pull_canvas` (or `toyl canvas pull`) checks now; \
         `is:canvas` finds them.
 
+        ## Class tasks from the calendar
+
+        `pull_class_tasks` (or `toyl cal pull [--days 21] [--dry-run]`) reads the owner's Google Calendar, keeps the \
+        events that name a course list by its code ("cs 106b"), and asks the `claude` command line, with no tools, \
+        what needs doing in them. Each thing comes in once as a task in its course's list, `source: "calendar"`. \
+        `classes.json` keeps when it last ran and what came in; once run by hand, the app runs it weekly.
+
+        ## A task's color
+
+        A task may have its own `color` ("#rrggbb") for its check circle; without one it takes its list's. Set it \
+        with `update_task`'s or `add_task`'s `color` (null for its list's again), or `--color "#rrggbb"|none`.
+
         ## Email
 
         If the owner turned it on (settings › email, or `toyl mail`), toyl pulls **important** mail from Gmail and \
@@ -118,7 +130,7 @@ enum AgentDocs {
 
         `{ version: 3, toyl: 1, lists: [{id, name, color, columns: [{id, name}], group?, notes?, archived?, kind?}], \
         tasks: {id: {id, listId, columnId, title, notes, due, time, target?, subtasks: [{id, title, done}], done, doneAt, \
-        createdAt, updatedAt, order, tags?, pinned?, someday?, repeat?, duration?, spent?, event?, source?, email?, canvas?}}, groups: [{id, name}], \
+        createdAt, updatedAt, order, tags?, pinned?, color?, someday?, repeat?, duration?, spent?, event?, source?, email?, canvas?, project?}}, groups: [{id, name}], \
         filters: [{id, name, query}], timers: [{id, label, task?, kind, duration, endsAt?, pausedLeft?, startedAt, elapsed, \
         runningSince?}], timerLog: […], settings: {weekStart}, order, layout, collapsed }`. Moments (createdAt, doneAt…) are \
         milliseconds since 1970. Keep any field you don't know about.

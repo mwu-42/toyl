@@ -16,7 +16,7 @@ final class TimerEngine: ObservableObject {
     /// The lengths offered for a timer, one tap each: 10m, 30m, 1h, 6h, 24h.
     static let presets = [10, 30, 60, 360, 1440]
     var defaultMinutes: Double {
-        let saved = UserDefaults.standard.double(forKey: Self.defaultMinutesKey)
+        let saved = Paths.defaults.double(forKey: Self.defaultMinutesKey)
         return saved > 0 ? saved : 30
     }
 

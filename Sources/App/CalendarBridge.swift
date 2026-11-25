@@ -108,7 +108,7 @@ final class CalendarBridge: ObservableObject {
     private var syncing = false
     private var lastCalendars: Date?
     private var lastLoad: Date?
-    private let defaults = UserDefaults.standard
+    private let defaults = Paths.defaults
 
     var connected: Bool { state == .connected }
 

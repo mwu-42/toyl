@@ -234,6 +234,8 @@ struct TaskModel: Identifiable, Equatable, Hashable {
     var repeats: TodRepeat?
     var tags: [String]
     var pinned: Bool
+    /// Its own color (or a shade of its list's), for its check circle; else its list's.
+    var color: String?
     var someday: Bool
     var duration: Int?      // minutes it should take
     var spent: Int          // seconds timed on it
@@ -294,6 +296,7 @@ struct TaskModel: Identifiable, Equatable, Hashable {
         repeats = (e["repeat"] as? String).flatMap(TodRepeat.init(rawValue:))
         tags = Self.tags(e["tags"])
         pinned = e["pinned"] as? Bool ?? false
+        color = (e["color"] as? String).flatMap { ListModel.hex($0) }
         someday = e["someday"] as? Bool ?? false
         duration = (e["duration"] as? NSNumber)?.intValue
         spent = (e["spent"] as? NSNumber)?.intValue ?? 0
@@ -360,6 +363,21 @@ struct ListModel: Identifiable, Equatable, Hashable {
 
     /// The emoji its name starts with, if it does.
     var emoji: String? { mark.flatMap { $0.isEmoji ? $0.text : nil } }
+
+    /// A color made lighter (toward white, `amount` > 0) or darker (< 0).
+    static func shade(_ color: String, _ amount: Double) -> String {
+        let digits = color.dropFirst()
+        guard digits.count == 6, let value = Int(digits, radix: 16) else { return color }
+        let parts = [(value >> 16) & 255, (value >> 8) & 255, value & 255].map { part -> Int in
+            let d = Double(part)
+            return Int((amount >= 0 ? d + (255 - d) * amount : d * (1 + amount)).rounded())
+        }
+        return String(format: "#%02x%02x%02x", parts[0], parts[1], parts[2])
+    }
+
+    /// Emoji to choose from for a list (right-click › emoji).
+    static let emojiChoices = ["📚", "📖", "💻", "🧑‍💻", "🧮", "🤓", "🔬", "🧪", "✍️", "📝", "🎓", "🎨", "🎵", "🏃",
+                               "⚽️", "🏠", "💼", "💰", "🛒", "✈️", "🌲", "🌿", "🌸", "🥢", "❤️", "⭐️"]
 
     /// Its name without the mark it starts with.
     var bareName: String {

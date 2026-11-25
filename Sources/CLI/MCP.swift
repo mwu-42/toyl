@@ -159,6 +159,7 @@ enum Tools {
         "repeat": nullableString("daily, weekdays, weekly, biweekly, monthly or yearly; null to stop"),
         "duration_minutes": ["type": ["integer", "null"], "description": "how long it should take, in minutes"],
         "pinned": bool("kept at the top of today"),
+        "color": nullableString("its own color, \"#rrggbb\", for its check circle; null for its list's again"),
         "someday": bool("put off into ideas (it keeps its list)"),
         "project": string("a project in its list, by name (made if it isn't there); \"none\" to take it out of one"),
     ]
@@ -236,6 +237,13 @@ enum Tools {
             tool("pull_canvas", "pull assignments from canvas",
                  "Reads the owner's Canvas (if they've connected it) and brings what's due into toyl: each new assignment, quiz or graded discussion becomes a task due when Canvas says, in the list named like its course (else the inbox), with its Canvas link in the notes and a canvas field. Due dates Canvas moved move the task; ones submitted on Canvas are checked off.",
                  object(["dry_run": bool("say what would change, without changing it")]), idempotent: false),
+            tool("duplicate_task", "duplicate a task",
+                 "Makes a copy of a task just under it in its list (as the window's duplicate): its title, day, list, sublist, tags, notes and subtasks (unticked ids of its own), without its calendar event, email or Canvas link, time spent, or place in a repeat.",
+                 object(["task_id": string("the task's id (or its title)")], required: ["task_id"]), idempotent: false),
+            tool("pull_class_tasks", "pull class tasks from the calendar",
+                 "Reads the owner's Google Calendar for the coming days, keeps the events that name a course list by its code (\"cs 106b\"), and asks the claude command line on the Mac what needs doing in them (problem sets, readings, papers, exams). Each becomes a task in its course's list, once: what was pulled before, or is already there by title, isn't added again.",
+                 object(["days": ["type": "integer", "description": "how many days ahead to look (21 if not given)"],
+                         "dry_run": bool("say what would be added, without adding it")]), idempotent: false),
             tool("pull_email", "pull important email",
                  "Checks the user's Gmail and Outlook (whichever they've turned on in toyl) for important mail and adds each as an inbox task flagged as from email (source \"email\", with an email link). Only what needs doing: a package to pick up (like a QTrak notice), something due, something to sign, pay, submit or answer. Newsletters, receipts and codes are left alone. Each message is judged once.",
                  object(["dry_run": bool("say what would be added, without adding it")]), idempotent: false),
@@ -323,6 +331,7 @@ enum Tools {
             r.addTags = a["add_tags"] as? [String] ?? []
             r.removeTags = a["remove_tags"] as? [String] ?? []
             r.pinned = a["pinned"] as? Bool
+            r.color = clearable(a, "color")
             r.someday = a["someday"] as? Bool
             r.repeats = clearable(a, "repeat")
             if a.keys.contains("duration_minutes") { r.duration = (a["duration_minutes"] as? NSNumber).map { "\($0.intValue)" } ?? "none" }
@@ -445,7 +454,15 @@ enum Tools {
         case "pull_canvas":
             let dry = a["dry_run"] as? Bool ?? false
             let outcome = try Actions.pullCanvas(apply: !dry)
-            return [(dry ? "would_add" : "added"): outcome.added, "moved": outcome.moved, "done_on_canvas": outcome.done]
+            return [(dry ? "would_add" : "added"): outcome.added, "moved": outcome.moved, "done_on_canvas": outcome.done, "sorted_into_lists": outcome.sorted]
+        case "duplicate_task":
+            guard let ref = (a["task_id"] as? String).flatMap({ $0.isEmpty ? nil : $0 }) else { throw Ops.Failure("which task?") }
+            let copy = try Actions.duplicate(ref)
+            return ["task": Ops.json(copy, in: try Actions.snapshot())]
+        case "pull_class_tasks":
+            let dry = a["dry_run"] as? Bool ?? false
+            let outcome = try Actions.pullClasses(days: (a["days"] as? NSNumber)?.intValue ?? 21, apply: !dry)
+            return ["class_events": outcome.events, (dry ? "would_add" : "added"): outcome.drafts.map { ["title": $0.title, "due": $0.due ?? "", "time": $0.time ?? ""] }]
         case "pull_email":
             let dry = a["dry_run"] as? Bool ?? false
             let outcome = try Actions.pullMail(apply: !dry)
@@ -482,6 +499,7 @@ enum Tools {
         r.repeats = a["repeat"] as? String
         r.duration = (a["duration_minutes"] as? NSNumber).map { "\($0.intValue)" }
         r.pinned = a["pinned"] as? Bool
+        r.color = a["color"] as? String
         r.someday = a["someday"] as? Bool
         r.idea = a["idea"] as? Bool ?? false
         r.subtasks = a["subtasks"] as? [String] ?? []

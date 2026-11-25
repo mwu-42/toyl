@@ -15,6 +15,8 @@ struct TaskDraft {
     var sectionId: String?
     var tags: [String] = []
     var pinned = false
+    /// Its own color ("#rrggbb"), for its check circle.
+    var color: String?
     var someday = false
     var repeats: TodRepeat?
     var duration: Int?
@@ -26,6 +28,9 @@ struct TaskDraft {
     var canvas: CanvasLink?
     /// The project (in its list) it's part of.
     var project: String?
+    /// The id for the list `newListName` makes, if it makes one (made outside the change, so it's the
+    /// same each time the change is made).
+    var newListId: String?
     var position: Position = .top
 
     init(title: String) { self.title = title }
@@ -46,6 +51,8 @@ struct TaskPatch {
     var addTags: [String] = []
     var removeTags: [String] = []
     var pinned: Bool?
+    /// Its own color, or nil (inside) to go back to its list's.
+    var color: String??
     var someday: Bool?
     var repeats: TodRepeat??
     var duration: Int??
@@ -66,7 +73,7 @@ struct TaskPatch {
     /// Says nothing to change.
     var isEmpty: Bool {
         title == nil && notes == nil && due == nil && time == nil && target == nil && kept == nil && listId == nil
-            && sectionId == nil && tags == nil && addTags.isEmpty && removeTags.isEmpty && pinned == nil && someday == nil
+            && sectionId == nil && tags == nil && addTags.isEmpty && removeTags.isEmpty && pinned == nil && color == nil && someday == nil
             && repeats == nil && duration == nil && subtasks == nil && event == nil && canvas == nil && project == nil
             && spentDelta == nil && order == nil && done == nil
     }
@@ -241,7 +248,7 @@ struct Doc {
         let ms = Moment.ms(now)
         var listId = draft.listId.flatMap { sectionIds[$0] != nil ? $0 : nil }
         if listId == nil, let name = draft.newListName?.trimmingCharacters(in: .whitespaces), !name.isEmpty {
-            listId = list(named: name)?.id ?? addList(name: name, now: now)
+            listId = list(named: name)?.id ?? addList(name: name, id: draft.newListId ?? UID.make(), now: now)
         }
         let list = listId ?? ListModel.inbox
         let sections = sectionIds[list] ?? []
@@ -249,13 +256,16 @@ struct Doc {
         let due = draft.due ?? (draft.time == nil ? nil : Day.today(now))
         var entry: [String: Any] = [
             "id": id, "listId": list, "columnId": section, "title": draft.title, "notes": draft.notes,
-            "due": due ?? NSNull(), "time": draft.time ?? NSNull(), "subtasks": draft.subtasks.map { Subtask(title: $0).entry },
+            // Subtask ids made from the task's (not random), so the change is the same each time it's made.
+            "due": due ?? NSNull(), "time": draft.time ?? NSNull(),
+            "subtasks": draft.subtasks.enumerated().map { Subtask(id: "\(id)-\($0.offset)", title: $0.element).entry },
             "done": false, "doneAt": NSNull(), "createdAt": ms, "updatedAt": ms,
             "order": Self.number(draft.position == .top ? topOrder(in: section) : bottomOrder(in: section)),
         ]
         if let target = draft.target { entry["target"] = target }
         if !draft.tags.isEmpty { entry["tags"] = TaskModel.tags(draft.tags) }
         if draft.pinned { entry["pinned"] = true }
+        if let color = draft.color.flatMap(ListModel.hex) { entry["color"] = color }
         if draft.someday { entry["someday"] = true }
         if let repeats = draft.repeats { entry["repeat"] = repeats.rawValue }
         if let duration = draft.duration, duration > 0 { entry["duration"] = duration }
@@ -283,9 +293,13 @@ struct Doc {
         entry["doneAt"] = NSNull()
         entry["createdAt"] = ms
         entry["updatedAt"] = ms
-        for key in ["event", "email", "canvas", "spent", "source"] { entry.removeValue(forKey: key) }
+        // Not its links, its time, or its place in a repeat (the copy repeats on its own).
+        for key in ["event", "email", "canvas", "watch", "spent", "source", "repeated", "repeatOf"] { entry.removeValue(forKey: key) }
         if let items = entry["subtasks"] as? [Any] {
-            entry["subtasks"] = items.compactMap(Subtask.init(entry:)).map { Subtask(title: $0.title, done: $0.done).entry }
+            // Ids made from the copy's own (not random), so the change is the same each time it's made.
+            entry["subtasks"] = items.compactMap(Subtask.init(entry:)).enumerated().map { index, item in
+                Subtask(id: "\(newId)-\(index)", title: item.title, done: item.done).entry
+            }
         }
         self[task: newId] = entry
         return true
@@ -311,6 +325,7 @@ struct Doc {
             e["tags"] = tags.isEmpty ? nil : tags
         }
         if let pinned = p.pinned { e["pinned"] = pinned ? true : nil }
+        if let color = p.color { e["color"] = color.flatMap { ListModel.hex($0) } }
         if let someday = p.someday { e["someday"] = someday ? true : nil }
         if let repeats = p.repeats { e["repeat"] = repeats?.rawValue }
         if let duration = p.duration { e["duration"] = duration.flatMap { $0 > 0 ? $0 : nil } }
@@ -399,6 +414,8 @@ struct Doc {
             guard var e = self[task: id] else { continue }
             let moved = movingSet.contains(id)
             if moved {
+                // Into another list: out of the project it was in (that's its old list's).
+                if e["listId"] as? String != listId { e["project"] = nil }
                 e["listId"] = listId
                 e["columnId"] = section
                 e["updatedAt"] = ms
@@ -429,9 +446,10 @@ struct Doc {
         let due = TaskModel.text(task["due"])
         var next = repeats.next(after: due ?? today, today: today)
         if next == due { next = repeats.next(after: today, today: today) }
-        let subtasks = (task["subtasks"] as? [Any] ?? []).map { item -> Any in
+        // Ids made from the next one's (not random), so the change is the same each time it's made.
+        let subtasks = (task["subtasks"] as? [Any] ?? []).enumerated().map { index, item -> Any in
             guard var subtask = item as? [String: Any] else { return item }
-            subtask["id"] = UID.make()
+            subtask["id"] = "\(newId)-\(index)"
             subtask["done"] = false
             return subtask
         }
@@ -440,7 +458,7 @@ struct Doc {
             "due": next, "time": task["time"] ?? NSNull(), "subtasks": subtasks, "done": false, "doneAt": NSNull(),
             "createdAt": ms, "updatedAt": ms, "order": Self.number(topOrder(in: lane)), "repeat": repeats.rawValue, "repeatOf": id,
         ]
-        for key in ["tags", "pinned", "duration", "target"] where task[key] != nil {
+        for key in ["tags", "pinned", "color", "duration", "target", "project"] where task[key] != nil {
             fresh[key] = task[key]
         }
         // An aim moves on as far as the deadline did.
@@ -468,7 +486,8 @@ struct Doc {
         let used = Set(listEntries.compactMap { ListModel.hex($0["color"]) })
         let color = color.flatMap { ListModel.hex($0) }
             ?? ListModel.palette.first { !used.contains($0) } ?? ListModel.palette[listEntries.count % ListModel.palette.count]
-        let columns = (sections.isEmpty ? ["to do"] : sections).map { ["id": UID.make(), "name": $0] }
+        // Section ids made from the list's, so making it twice makes the same list.
+        let columns = (sections.isEmpty ? ["to do"] : sections).enumerated().map { ["id": "\(id)-s\($0.offset)", "name": $0.element] }
         var entry: [String: Any] = ["id": id, "name": name, "color": color, "columns": columns, "createdAt": Moment.ms(now)]
         if let group, groups.contains(where: { $0.id == group }) { entry["group"] = group }
         var all = json["lists"] as? [Any] ?? []

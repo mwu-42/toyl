@@ -37,6 +37,7 @@ extension View {
     /// The same, with what's dragged worked out only when a drag starts (a selection's ids, say).
     func toylDrag<Preview: View>(_ model: AppModel, _ payload: @escaping () -> String, @ViewBuilder preview: @escaping () -> Preview) -> some View {
         onDrag {
+            DropLine.shared.begin()
             let made = payload()
             model.dragging = made
             return NSItemProvider(object: made as NSString)
@@ -48,11 +49,72 @@ extension View {
     /// A drop target in a column of things. What `reorders` says yes to goes above or below this
     /// one, by the half the pointer's in, with a line where it'd go; anything else it `accepts`
     /// is dropped into it, and `lit` is on while it's over.
-    func columnDrop(_ model: AppModel, lit: Binding<Bool>? = nil, inset: CGFloat = 6,
+    /// `sideways`: things in a row (a board's columns): before or after by the left or right half,
+    /// the line upright.
+    func columnDrop(_ model: AppModel, lit: Binding<Bool>? = nil, inset: CGFloat = 6, sideways: Bool = false,
                     accepts: @escaping (String) -> Bool = { _ in true },
                     reorders: @escaping (String) -> Bool,
                     drop: @escaping (_ items: [String], _ spot: RowSpot) -> Bool) -> some View {
-        modifier(ColumnDrop(model: model, lit: lit, inset: inset, accepts: accepts, reorders: reorders, drop: drop))
+        modifier(ColumnDrop(model: model, lit: lit, inset: inset, sideways: sideways, accepts: accepts, reorders: reorders, drop: drop))
+    }
+}
+
+/// The one place a "goes here" line shows: only the row the pointer's over has it, so a drag
+/// that skips past rows leaves no stray lines behind. Once the mouse is let go (a drop, or a drag
+/// let go anywhere, or called off), every drop target forgets where it was (`ended`), and nothing
+/// can take the line again until the next drag: so no line, and nothing lit, is left behind.
+@MainActor final class DropLine: ObservableObject {
+    static let shared = DropLine()
+    @Published private(set) var owner: UUID?
+    /// Counts drags ended: each drop target lets go of its line and its light when it moves on.
+    @Published private(set) var ended = 0
+    private var waiting: Timer?
+    /// The drop targets lit up now (one being dropped into).
+    private var lit: Set<UUID> = []
+
+    /// A drag going on: the mouse is down (a late word from a drag that's over doesn't count).
+    var dragging: Bool { NSEvent.pressedMouseButtons != 0 }
+
+    func take(_ id: UUID) {
+        guard dragging else { return }
+        if owner != id { owner = id }
+        waitForTheEnd()
+    }
+
+    func clear(_ id: UUID? = nil) { if owner != nil, id == nil || owner == id { owner = nil } }
+
+    func light(_ id: UUID, _ on: Bool) { if on { lit.insert(id) } else { lit.remove(id) } }
+
+    /// A click: anything still showing from a drag goes (and nothing's redrawn if nothing is).
+    func settle() { if owner != nil || !lit.isEmpty { end() } }
+
+    /// A drag starting here.
+    func begin() {
+        clear()
+        waitForTheEnd()
+    }
+
+    /// The drag's over, however it ended.
+    func end() {
+        waiting?.invalidate()
+        waiting = nil
+        owner = nil
+        lit = []
+        ended &+= 1
+    }
+
+    /// Looks, a few times a second, for the mouse being let go (a drag that ends with no drop, or
+    /// off the window, says nothing otherwise).
+    private func waitForTheEnd() {
+        guard waiting == nil else { return }
+        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, !self.dragging else { return }
+                self.end()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        waiting = timer
     }
 }
 
@@ -63,37 +125,55 @@ private struct ColumnDrop: ViewModifier {
     let model: AppModel
     let lit: Binding<Bool>?
     let inset: CGFloat
+    let sideways: Bool
     let accepts: (String) -> Bool
     let reorders: (String) -> Bool
     let drop: ([String], RowSpot) -> Bool
-    @Local private var height: CGFloat = 0
+    @Local private var size: CGSize = .zero
     @Local private var spot: RowSpot?
+    @Local private var me = UUID()
+    @ObservedObject private var line = DropLine.shared
 
     func body(content: Content) -> some View {
         content
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-            .overlay(alignment: spot == .below ? .bottom : .top) {
-                if spot == .above || spot == .below {
-                    Rectangle().fill(Theme.accent).frame(height: 2)
-                        .padding(.horizontal, inset)
-                        .offset(y: spot == .above ? -1 : 1)
-                        .allowsHitTesting(false)
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+            .overlay(alignment: sideways ? (spot == .below ? .trailing : .leading) : (spot == .below ? .bottom : .top)) {
+                if spot == .above || spot == .below, line.owner == me {
+                    if sideways {
+                        Rectangle().fill(Theme.accent).frame(width: 2)
+                            .offset(x: spot == .above ? -12 : 12)
+                            .allowsHitTesting(false)
+                    } else {
+                        Rectangle().fill(Theme.accent).frame(height: 2)
+                            .padding(.horizontal, inset)
+                            .offset(y: spot == .above ? -1 : 1)
+                            .allowsHitTesting(false)
+                    }
                 }
             }
-            .onDrop(of: [.plainText], delegate: Delegate(model: model, height: height, accepts: accepts, reorders: reorders,
-                                                         drop: drop, spot: $spot, lit: lit))
+            .onDrop(of: [.plainText], delegate: Delegate(model: model, me: me, size: size, sideways: sideways, accepts: accepts,
+                                                         reorders: reorders, drop: drop, spot: $spot, lit: lit))
+            // A drag's over (here or anywhere): nothing's left showing where it'd have gone.
+            .onChange(of: line.ended) { _, _ in
+                spot = nil
+                lit?.wrappedValue = false
+            }
     }
 
     struct Delegate: DropDelegate {
         let model: AppModel
-        let height: CGFloat
+        let me: UUID
+        let size: CGSize
+        let sideways: Bool
         let accepts: (String) -> Bool
         let reorders: (String) -> Bool
         let drop: ([String], RowSpot) -> Bool
         @Binding var spot: RowSpot?
         let lit: Binding<Bool>?
 
-        private func edge(_ info: DropInfo) -> RowSpot { info.location.y < height / 2 ? .above : .below }
+        private func edge(_ info: DropInfo) -> RowSpot {
+            sideways ? (info.location.x < size.width / 2 ? .above : .below) : (info.location.y < size.height / 2 ? .above : .below)
+        }
 
         /// Not one it takes: it steps aside, so what's around it can take it (a task over a
         /// sublist item goes to the task's row).
@@ -107,23 +187,36 @@ private struct ColumnDrop: ViewModifier {
 
         func dropUpdated(info: DropInfo) -> DropProposal? {
             let dragging = self.dragging
+            // A word that comes after the mouse was let go (the rows moved under the pointer as the
+            // drop went in): not a drag, so no line.
+            guard DropLine.shared.dragging else {
+                spot = nil
+                lit?.wrappedValue = false
+                return DropProposal(operation: .move)
+            }
             guard accepts(dragging) else {
                 spot = nil
                 lit?.wrappedValue = false
+                DropLine.shared.light(me, false)
                 return DropProposal(operation: .forbidden)
             }
             spot = reorders(dragging) ? edge(info) : .into
+            if spot == .into { DropLine.shared.clear(me) } else { DropLine.shared.take(me) }
             lit?.wrappedValue = spot == .into
+            DropLine.shared.light(me, spot == .into)
             return DropProposal(operation: .move)
         }
 
         func dropExited(info: DropInfo) {
+            DropLine.shared.clear(me)
+            DropLine.shared.light(me, false)
             spot = nil
             lit?.wrappedValue = false
         }
 
         func performDrop(info: DropInfo) -> Bool {
             let at = edge(info)
+            DropLine.shared.end()
             spot = nil
             lit?.wrappedValue = false
             let providers = info.itemProviders(for: [.plainText])

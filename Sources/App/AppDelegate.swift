@@ -54,7 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// Remembers whether the window was open, and full screen, and on which display, so an
     /// update (which quits toyl and opens it again) leaves it as it was.
     func applicationWillTerminate(_ notification: Notification) {
-        let defaults = UserDefaults.standard
+        let defaults = Paths.defaults
         defaults.set(Date().timeIntervalSince1970, forKey: "relaunch.at")
         // Still waiting to go back to full screen (never looked at since it opened): as it was.
         if fullScreenWaiting {
@@ -90,12 +90,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func windowWillEnterFullScreen(_ notification: Notification) {
         guard let window, !window.styleMask.contains(.fullScreen) else { return }
         // What leaving full screen goes back to, after an update too.
-        UserDefaults.standard.set(NSStringFromRect(window.frame), forKey: "window.normalFrame")
+        Paths.defaults.set(NSStringFromRect(window.frame), forKey: "window.normalFrame")
     }
 
     func windowDidEnterFullScreen(_ notification: Notification) {
-        UserDefaults.standard.set(true, forKey: "window.fullScreen")
-        if let display = window.screen.flatMap(Self.display) { UserDefaults.standard.set(display, forKey: "window.display") }
+        Paths.defaults.set(true, forKey: "window.fullScreen")
+        if let display = window.screen.flatMap(Self.display) { Paths.defaults.set(display, forKey: "window.display") }
         if let app = givingBack {
             givingBack = nil
             if NSApp.isActive {
@@ -106,14 +106,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func windowDidExitFullScreen(_ notification: Notification) {
-        UserDefaults.standard.set(false, forKey: "window.fullScreen")
+        Paths.defaults.set(false, forKey: "window.fullScreen")
     }
 
     /// Back to full screen, on the display it was on. Straight away if that display isn't the
     /// one you're working on (it fills that one, and what you were using keeps the keys);
     /// otherwise once you switch to toyl.
     private func reopenFullScreen() {
-        let defaults = UserDefaults.standard
+        let defaults = Paths.defaults
         let saved = defaults.object(forKey: "window.display") as? UInt32
         let screen = NSScreen.screens.first { Self.display($0) == saved } ?? window.screen ?? NSScreen.main
         if let screen {
@@ -181,7 +181,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if !window.setFrameUsingName("toyl.main") { window.center() }
         window.setFrameAutosaveName("toyl.main")
         // Opened again straight after quitting (an update): the window as it was then.
-        let defaults = UserDefaults.standard
+        let defaults = Paths.defaults
         let relaunched = Date().timeIntervalSince1970 - defaults.double(forKey: "relaunch.at") < 60
         defaults.removeObject(forKey: "relaunch.at")
         if !relaunched || defaults.object(forKey: "relaunch.windowOpen") as? Bool ?? true {
@@ -336,8 +336,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func blockOnCalendar() { model.addToCalendar(model.selectedTask) }
     @objc func findTime() { if let task = model.selectedTask { model.calendar.schedule(task) } }
     @objc func breakDown() { if let task = model.selectedTask { model.breakDown(task) } }
+    @objc func pullClasses() { model.pullClasses() }
     @objc func autosort() { model.place = .inbox; model.autosortEverything() }
     @objc func toggleDone() { model.showDone.toggle() }
+    @objc func toggleBoard() { model.toggleBoard() }
     @objc func toggleSidebar() { model.showSidebar.toggle() }
     @objc func toggleDetails() { model.setShown(.details, !model.showInspector) }
     @objc func toggleCalendar() { model.setShown(.calendar, !model.showCalendar) }
@@ -371,7 +373,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func openAgents() { AgentDocs.write(); NSWorkspace.shared.open(Paths.agents) }
     @objc func openFolder() { model.reveal(Paths.data) }
 
-    /// ⌘1–6: the fixed places, in the sidebar's order.
+    /// ⌘1–7: the fixed places, in the sidebar's order.
     @objc func go(_ sender: NSMenuItem) {
         let places = model.placeOrder
         guard places.indices.contains(sender.tag) else { return }
@@ -396,6 +398,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         if action == #selector(selectAll(_:)) { return !typing }
         if action == #selector(toggleDone) { item.state = model.showDone ? .on : .off }
+        if action == #selector(toggleBoard) {
+            item.state = model.onBoard ? .on : .off
+            return model.place != .timers && model.showTasks
+        }
         if action == #selector(toggleSidebar) { item.title = model.showSidebar ? "hide sidebar" : "show sidebar" }
         if action == #selector(toggleDetails) { item.state = model.showInspector ? .on : .off }
         if action == #selector(toggleCalendar) { item.state = model.showCalendar ? .on : .off }
@@ -466,20 +472,21 @@ enum Menus {
             item("stopwatch", #selector(AppDelegate.stopwatch), target: app),
             item("add to google calendar…", #selector(AppDelegate.blockOnCalendar), "g", [.command, .shift], target: app),
             item("find time for it", #selector(AppDelegate.findTime), target: app),
-            item("break it into a sublist", #selector(AppDelegate.breakDown), target: app),
             .separator(),
             item("autosort the inbox", #selector(AppDelegate.autosort), "a", [.command, .option], target: app),
+            item("pull class tasks from the calendar", #selector(AppDelegate.pullClasses), target: app),
             item("copy for an agent", #selector(AppDelegate.copyForAgent), "c", [.command, .shift], target: app),
             .separator(),
             item("delete", #selector(AppDelegate.deleteTasks), "\u{8}", target: app),
         ]))
-        let places = ["all", "inbox", "today", "in progress", "ideas", "timers"]
+        let places = ["all", "inbox", "today", "in progress", "ideas", "timers", "done"]
         main.addItem(submenu("view", places.enumerated().map { index, name in
             let made = item(name, #selector(AppDelegate.go(_:)), "\(index + 1)", target: app)
             made.tag = index
             return made
         } + [
             .separator(),
+            item("kanban", #selector(AppDelegate.toggleBoard), "k", [.command, .option], target: app),
             item("show done", #selector(AppDelegate.toggleDone), "d", [.command, .shift], target: app),
             item("hide sidebar", #selector(AppDelegate.toggleSidebar), "s", [.command, .control], target: app),
             .separator(),

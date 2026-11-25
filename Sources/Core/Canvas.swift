@@ -18,6 +18,8 @@ struct CanvasSettings: Codable, Equatable {
     var seen: [String] = []
     /// How far ahead to look.
     var days = 21
+    /// Tasks once sorted out of the inbox into their course's list: one moved back by hand stays.
+    var sortedOut: [String]?
 
     static func load() -> CanvasSettings {
         guard let data = try? Data(contentsOf: Paths.canvas), let settings = try? JSONDecoder.toyl.decode(CanvasSettings.self, from: data) else { return CanvasSettings() }
@@ -188,6 +190,8 @@ enum Canvas {
         var added: [String] = []
         var moved: [String] = []
         var done: [String] = []
+        var sorted: [String] = []
+        var sortedIds: [String] = []
         var errors: [String] = []
         var seen: [String] = []
         var drafts: [TaskDraft] = []
@@ -199,6 +203,7 @@ enum Canvas {
             if !added.isEmpty { parts.append("\(added.count) from canvas") }
             if !moved.isEmpty { parts.append("\(moved.count) moved") }
             if !done.isEmpty { parts.append("\(done.count) done on canvas") }
+            if !sorted.isEmpty { parts.append("\(sorted.count) sorted into lists") }
             return parts.joined(separator: " · ")
         }
     }
@@ -215,6 +220,15 @@ enum Canvas {
             let said = day + (time.map { " " + $0 } ?? "")
             if let task = snap.tasks.first(where: { $0.canvas?.id == item.id }), var link = task.canvas {
                 guard !task.done else { continue }
+                // Still in the inbox, and now there's a list for its course: it goes there, once
+                // (moved back to the inbox by hand, it stays).
+                if task.listId == ListModel.inbox, !(settings.sortedOut ?? []).contains(task.id), let list = list(for: item.course, in: snap) {
+                    var p = TaskPatch()
+                    p.listId = list.id
+                    outcome.patches.append((task.id, p))
+                    outcome.sorted.append(task.title)
+                    outcome.sortedIds.append(task.id)
+                }
                 if item.finished {
                     outcome.finish.append(task.id)
                     outcome.done.append(task.title)
@@ -249,24 +263,78 @@ enum Canvas {
         return outcome
     }
 
-    /// The list a course belongs in: one named like it ("💻 cs 106b" for "CS 106B: Programming
-    /// Abstractions" or "[CS-106B-01]"), letters and numbers alone compared.
+    /// The list a course belongs in: the one whose course code is in the course's name ("💻 cs 106b"
+    /// for "CS 106B: Programming Abstractions" or "[CS-106B-01]"), letters and numbers alone
+    /// compared. A list without a code goes by its whole name. The longest code that fits wins,
+    /// and "cs 10" never takes "cs 106b".
     static func list(for course: String, in snap: Snapshot) -> ListModel? {
-        let name = squash(course)
-        guard !name.isEmpty else { return nil }
-        return snap.ownLists.filter { !$0.archived }.first { list in
-            let key = squash(list.bareName)
-            return key.count >= 3 && name.contains(key)
+        let name = squashed(course)
+        guard !name.letters.isEmpty else { return nil }
+        // Lists with a code first, so "programming" never takes "CS 106B: Programming Abstractions".
+        let fitting = snap.ownLists.filter { !$0.archived }
+            .map { ($0, code(of: $0.bareName)) }
+            .filter { $0.1.key.count >= 3 && fits($0.1.key, in: name, whole: !$0.1.coded) }
+        let coded = fitting.filter { $0.1.coded }
+        return (coded.isEmpty ? fitting : coded).max { $0.1.key.count < $1.1.key.count }?.0
+    }
+
+    /// A list's course code if its name has one ("math 61cm: analysis" → "math61cm"), else its whole name.
+    static func code(of list: String) -> (key: String, coded: Bool) {
+        let text = list.lowercased()
+        // From where a word starts ("philosophy 80", not "ilosophy80"); "ms&e 211" too. A year isn't one
+        // ("spring 2026: cs 106b" is cs 106b's).
+        let ns = text as NSString
+        for match in codePattern.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            let key = squash(ns.substring(with: match.range))
+            let digits = key.filter(\.isNumber)
+            if digits.count == 4, digits.hasPrefix("19") || digits.hasPrefix("20") { continue }
+            return (key, true)
         }
+        return (squash(text), false)
+    }
+
+    private static let codePattern = try! NSRegularExpression(pattern: #"(?<![\p{L}\p{N}])[a-z][a-z&]{1,11}[\s-]*\d{1,4}[a-z]{0,3}\b"#)
+
+    /// Whether `key` is in `name`, starting where a word does ("cs41" isn't in "physics 41") and
+    /// not as the start of a longer number ("cs10" isn't in "cs 106b").
+    /// `whole`: a name without a code fits only as whole words ("art" isn't in "arthist 1").
+    private static func fits(_ key: String, in name: (letters: [Character], starts: [Bool]), whole: Bool = false) -> Bool {
+        let key = Array(key), letters = name.letters
+        guard !key.isEmpty, key.count <= letters.count else { return false }
+        for at in 0...(letters.count - key.count) where name.starts[at] && Array(letters[at..<at + key.count]) == key {
+            let end = at + key.count
+            if whole, end < letters.count, !name.starts[end] { continue }
+            let after = end < letters.count ? letters[end] : nil
+            // "cs10" isn't in "cs106b", but "cs161" is in "cs-161-01" (the number after it is another word).
+            if !(key.last?.isNumber == true && after?.isNumber == true && !name.starts[end]) { return true }
+        }
+        return false
+    }
+
+    /// A name's letters and numbers alone, and which of them start a word: the first, one after
+    /// anything else (a space, a dash), and where letters turn to numbers or back ("cs106b").
+    private static func squashed(_ text: String) -> (letters: [Character], starts: [Bool]) {
+        var letters: [Character] = [], starts: [Bool] = []
+        var previous: Character?
+        for character in text.lowercased() {
+            defer { previous = character }
+            guard character.isLetter || character.isNumber else { continue }
+            let start = previous.map { !($0.isLetter || $0.isNumber) || $0.isNumber != character.isNumber } ?? true
+            letters.append(character)
+            starts.append(start)
+        }
+        return (letters, starts)
     }
 
     private static func squash(_ text: String) -> String { text.lowercased().filter { $0.isLetter || $0.isNumber } }
 
     /// The changes, as one edit of the file.
-    static func apply(_ outcome: Outcome, ids: [String], to doc: inout Doc, now: Date = Date()) {
+    /// `next`: the ids for the next of each repeating one checked off (made outside, so the change
+    /// is the same each time it's made).
+    static func apply(_ outcome: Outcome, ids: [String], next: [String], to doc: inout Doc, now: Date = Date()) {
         for (draft, id) in zip(outcome.drafts, ids) { _ = doc.addTask(draft, id: id, now: now) }
         for change in outcome.patches { doc.updateTask(change.id, change.patch, now: now) }
-        for id in outcome.finish { doc.setDone(id, true, now: now) }
+        for (id, nextId) in zip(outcome.finish, next) { doc.setDone(id, true, now: now, nextId: nextId) }
     }
 
     /// Remembers what was seen and when.
@@ -274,6 +342,7 @@ enum Canvas {
         var settings = CanvasSettings.load()
         settings.lastPull = now
         settings.seen = Array((settings.seen + outcome.seen.filter { !settings.seen.contains($0) }).suffix(4000))
+        if !outcome.sortedIds.isEmpty { settings.sortedOut = Array(((settings.sortedOut ?? []) + outcome.sortedIds).suffix(4000)) }
         settings.save()
     }
 }

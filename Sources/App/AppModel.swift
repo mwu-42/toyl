@@ -49,7 +49,7 @@ final class AppModel: ObservableObject {
     /// Where the click that started editing a title was (in the window, from its top left, as
     /// SwiftUI counts), for the caret to go there. Taken once.
     var editingAt: CGPoint?
-    @Published var filter = ""
+    @Published var filter = "" { didSet { if filter != oldValue { pruneSelection() } } }
     @Published var showInspector: Bool { didSet { defaults.set(showInspector, forKey: "inspector") } }
     @Published var showSidebar: Bool { didSet { defaults.set(showSidebar, forKey: "sidebar") } }
     /// The calendar panel, on the right.
@@ -73,15 +73,18 @@ final class AppModel: ObservableObject {
     @Published var calendarZoom: CGFloat { didSet { defaults.set(Double(calendarZoom), forKey: "calendarZoom") } }
     /// The fixed places, as the sidebar has them (drag to reorder; ⌘1–6 follow).
     @Published var placeOrder: [Place] { didSet { defaults.set(placeOrder.map(\.key), forKey: "placeOrder") } }
-    static let places: [Place] = [.anytime, .inbox, .today, .inProgress, .ideas, .timers]
+    static let places: [Place] = [.anytime, .inbox, .today, .inProgress, .ideas, .timers, .logbook]
     /// What's being dragged in the window (see `Drag`): set as a drag starts, so what it passes
     /// over can show where it'd go. Not watched: the rows it's over read it.
     var dragging: String?
     /// The page (the to-dos) showing: it can be hidden, leaving the calendar or the description to fill the window.
     @Published var showTasks: Bool { didSet { defaults.set(showTasks, forKey: "pagePanel") } }
-    @Published var showDone = false
+    @Published var showDone = false { didSet { if showDone != oldValue { pruneSelection() } } }
     /// A sidebar item being renamed: "list:id", "group:id" or "filter:id".
     @Published var renaming: String?
+    /// The panel whose edge has been dragged far enough past its narrowest that letting go closes it
+    /// ("sidebar", or a `Panel`'s name): it fades meanwhile.
+    @Published var closingPanel: String?
     /// Bumped to put the caret in the quick add field, or the filter.
     @Published var focusQuick = 0
     @Published var focusFilter = 0
@@ -92,17 +95,42 @@ final class AppModel: ObservableObject {
     @Published var collapsedGroups: Set<String> { didSet { defaults.set(Array(collapsedGroups), forKey: "collapsedGroups") } }
     @Published private var sorts: [String: String]
     @Published private var groupings: [String: String]
+    /// Each place as a list or a board (kanban), as last picked.
+    @Published private var views: [String: String]
     /// Steps the on-device model is coming up with, for the task with this id.
     @Published var thinking: String?
     /// The last thing done, said at the top right for a moment, then faded out.
     @Published var banner: String? {
         didSet {
             fadeBanner?.cancel()
+            if bannerUndo != nil { bannerUndo = nil }
             guard banner != nil else { return }
             let fade = DispatchWorkItem { [weak self] in withAnimation(.easeOut(duration: 0.6)) { self?.banner = nil } }
             fadeBanner = fade
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3.5, execute: fade)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: fade)
         }
+    }
+    /// The tasks the banner's "undo" brings back (just deleted), as they were.
+    @Published private(set) var bannerUndo: [(id: String, entry: [String: Any])]?
+
+    /// Says what was just deleted, with an "undo" by it (as TickTick does).
+    func saidDeleted(_ text: String, _ deleted: [(id: String, entry: [String: Any])]) {
+        banner = text
+        bannerUndo = deleted.isEmpty ? nil : deleted
+    }
+
+    /// The banner's "undo": those tasks back as they were (not whatever ⌘Z would take back now, which
+    /// may be something done since). Ones already back are left alone. It's a step of its own.
+    func undoFromBanner() {
+        guard let deleted = bannerUndo else { banner = nil; return }
+        banner = nil
+        let missing = deleted.filter { snap.task($0.id) == nil }
+        guard !missing.isEmpty else { return }
+        withAnimation(.snappy(duration: 0.25)) {
+            store.change("undo delete") { doc in for item in missing where doc[task: item.id] == nil { doc[task: item.id] = item.entry } }
+        }
+        selection = Set(missing.map(\.id))
+        anchor = missing.last?.id
     }
     private var fadeBanner: DispatchWorkItem?
     /// Autosort's suggestions for the inbox, showing.
@@ -145,7 +173,40 @@ final class AppModel: ObservableObject {
         return x < 0 ? -pulled : pulled
     }
 
-    private let defaults = UserDefaults.standard
+    private let defaults = Paths.defaults
+
+    /// Headings folded shut (a click on a heading's name), kept across launches.
+    @Published var folded: Set<String> = Set(Paths.defaults.stringArray(forKey: "folded") ?? []) {
+        didSet { Paths.defaults.set(Array(folded), forKey: "folded") }
+    }
+
+    /// What a heading's fold is kept as: a list's, a sublist's or a tag's own heading the same
+    /// wherever it shows; one of a place's own ("today", "late", a day, "done", "all") for that place alone.
+    func foldKey(_ group: TaskGroup) -> String {
+        let shared = ["project:", "list:", "tag:", "loose:", "off:", "section:"].contains { group.id.hasPrefix($0) }
+        return shared ? group.id : place.key + "|" + group.id
+    }
+
+    /// Folded shut: only where its heading shows (a list leaves some out; a board names them all),
+    /// so there's always a heading to open it again.
+    func isFolded(_ group: TaskGroup) -> Bool { (onBoard || group.title != nil) && folded.contains(foldKey(group)) }
+
+    func fold(_ group: TaskGroup) {
+        let id = foldKey(group)
+        withAnimation(.snappy(duration: 0.25)) {
+            if folded.contains(id) {
+                folded.remove(id)
+            } else {
+                folded.insert(id)
+                // What's folded away can't stay selected (⌫ would delete what can't be seen).
+                if let hidden = groups.first(where: { $0.id == group.id })?.tasks.map(\.id), !hidden.isEmpty {
+                    selection.subtract(hidden)
+                    if let anchor, hidden.contains(anchor) { self.anchor = nil }
+                    if let editing, hidden.contains(editing) { self.editing = nil }
+                }
+            }
+        }
+    }
     private var forwarding: [AnyCancellable] = []
     private var learned: (stamp: Int, classifier: Classifier)?
 
@@ -170,13 +231,16 @@ final class AppModel: ObservableObject {
         calendarZoom = CGFloat(defaults.object(forKey: "calendarZoom") as? Double ?? 1)
         showTasks = defaults.object(forKey: "pagePanel") as? Bool ?? true
         let places = (defaults.stringArray(forKey: "placeOrder") ?? []).compactMap(Place.init(key:))
-        placeOrder = Set(places) == Set(Self.places) && places.count == Self.places.count ? places : Self.places
+        // A place new since the order was saved goes at the end of it.
+        let known = places.filter(Self.places.contains)
+        placeOrder = Set(known).count == known.count ? known + Self.places.filter { !known.contains($0) } : Self.places
         panelOrder = Set(saved) == Set(Panel.allCases) && saved.count == Panel.allCases.count ? saved : Panel.standard
         lowercaseAll = defaults.bool(forKey: "lowercaseAll")
         suggestWhileTyping = defaults.object(forKey: "suggest") as? Bool ?? true
         collapsedGroups = Set(defaults.stringArray(forKey: "collapsedGroups") ?? [])
         sorts = defaults.dictionary(forKey: "sorts") as? [String: String] ?? [:]
         groupings = defaults.dictionary(forKey: "groupings") as? [String: String] ?? [:]
+        views = defaults.dictionary(forKey: "views") as? [String: String] ?? [:]
         // What's shown follows the list, the timers and the calendar.
         forwarding = [
             store.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
@@ -188,8 +252,8 @@ final class AppModel: ObservableObject {
             canvas.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
         ]
         if case .list(let id) = place, store.snap.list(id) == nil { place = .today }
-        // Upcoming and logbook aren't places in the window any more.
-        if place == .upcoming || place == .logbook { place = .today }
+        // Upcoming isn't a place in the window any more.
+        if place == .upcoming { place = .today }
         phone = PhoneLink(model: self, testing: Self.phoneTesting)
         startClock()
     }
@@ -234,6 +298,25 @@ final class AppModel: ObservableObject {
         return said == .section ? .none : said ?? Views.defaultGroup(place)
     }
 
+    /// A list or a board. Timers are always their own page.
+    func viewMode(_ place: Place) -> ViewMode {
+        place == .timers ? .list : views[place.key].flatMap(ViewMode.init(rawValue:)) ?? .list
+    }
+
+    /// The place being looked at is a board.
+    var onBoard: Bool { viewMode(place) == .kanban }
+
+    func setView(_ mode: ViewMode, for place: Place) {
+        guard place != .timers else { return }
+        withAnimation(.snappy(duration: 0.25)) { views[place.key] = mode.rawValue }
+        defaults.set(views, forKey: "views")
+        addingTo = nil
+        pruneSelection()
+    }
+
+    /// Between a list and a board (⌥⌘K).
+    func toggleBoard() { setView(onBoard ? .list : .kanban, for: place) }
+
     func setSort(_ mode: SortMode, for place: Place) {
         sorts[place.key] = mode.rawValue
         defaults.set(sorts, forKey: "sorts")
@@ -253,17 +336,40 @@ final class AppModel: ObservableObject {
     /// minute, not on every redraw (and every row that asks).
     var groups: [TaskGroup] {
         let now = Date()
-        let key = "\(store.version)|\(place.key)|\(filter)|\(sortMode(place).rawValue)|\(groupMode(place).rawValue)|\(showDone)|\(Int(now.timeIntervalSince1970 / 60))"
+        let board = onBoard
+        let key = "\(store.version)|\(place.key)|\(filter)|\(sortMode(place).rawValue)|\(groupMode(place).rawValue)|\(showDone)|\(board)|\(Int(now.timeIntervalSince1970 / 60))"
         if let kept = groupsKept, kept.key == key { return kept.groups }
         let tasks = Views.tasks(for: place, in: snap, query: query, showDone: showDone, now: now)
-        let made = Views.groups(tasks, place: place, mode: groupMode(place), sort: sortMode(place), snap: snap, now: now,
+        var made = Views.groups(tasks, place: place, mode: groupMode(place), sort: sortMode(place), snap: snap, now: now,
                                 keepEmpty: place == .anytime && query == nil)
+        // Done ones shown (not in done, where they all are): on a board, at the foot of each
+        // column; in a list, together under "done" at the bottom, the latest first.
+        if showDone, place != .logbook {
+            var done: [TaskModel] = []
+            var emptied: Set<String> = []
+            for index in made.indices {
+                let finished = made[index].tasks.filter(\.done)
+                guard !finished.isEmpty else { continue }
+                let open = made[index].tasks.filter { !$0.done }
+                made[index].tasks = board ? open + finished : open
+                if !board, open.isEmpty { emptied.insert(made[index].id) }
+                done += finished
+            }
+            // A heading left with nothing goes (not all's lists, sublists, or the one a list starts with).
+            let keepsEmpty = place == .anytime && query == nil
+            made.removeAll { emptied.contains($0.id) && !keepsEmpty && !$0.big && !$0.id.hasPrefix("loose:") }
+            if !board, !done.isEmpty {
+                let latest = done.sorted { ($0.doneAt ?? $0.createdAt, $0.id) > ($1.doneAt ?? $1.createdAt, $1.id) }
+                made.append(TaskGroup(id: "done", title: "done", tasks: latest))
+            }
+        }
         groupsKept = (key, made)
         return made
     }
     private var groupsKept: (key: String, groups: [TaskGroup])?
 
-    var visible: [TaskModel] { groups.flatMap(\.tasks) }
+    /// The tasks shown, in order (none of a folded heading's).
+    var visible: [TaskModel] { groups.filter { !isFolded($0) }.flatMap(\.tasks) }
 
     var selectedTasks: [TaskModel] { selection.compactMap { snap.task($0) } }
     var selectedTask: TaskModel? { selection.count == 1 ? snap.task(selection.first!) : nil }
@@ -274,7 +380,7 @@ final class AppModel: ObservableObject {
         case .today: return "today"
         case .upcoming: return "upcoming"
         case .anytime: return "all"
-        case .logbook: return "logbook"
+        case .logbook: return "done"
         case .ideas: return "ideas"
         case .timers: return "timers"
         case .inProgress: return "in progress"
@@ -357,6 +463,8 @@ final class AppModel: ObservableObject {
             draft.sectionId = group.sectionId
             draft.project = group.projectId
         }
+        // Under a day's heading: due that day, unless it says when.
+        if let day = group?.day, draft.due == nil, draft.target == nil { draft.due = day }
         // Not filed anywhere: autosort's guess, if it's sure and that's wanted.
         if draft.listId == nil, draft.newListName == nil, suggestWhileTyping, let guess = suggestion(for: draft.title) { draft.listId = guess.list.id }
         var id = ""
@@ -393,7 +501,7 @@ final class AppModel: ObservableObject {
         case .project(let name, let listId, let newList):
             let home = listId.flatMap { snap.list($0)?.displayName } ?? newList.map { "new list “\($0)”" }
                 ?? snap.list(projectHome(under: group))?.displayName ?? "inbox"
-            return (name.isEmpty ? "new project" : "new project “\(display(name))”") + " in " + display(home)
+            return (name.isEmpty ? "new sublist" : "new sublist “\(display(name))”") + " in " + display(home)
         case .group(let name):
             return name.isEmpty ? "new group of lists" : "new group “\(display(name))”"
         case .filter(let query):
@@ -426,8 +534,8 @@ final class AppModel: ObservableObject {
                 store.change("new list") { $0.addList(name: newListName, id: id) }
                 list = id
             }
-            newProject(in: list, name: name.isEmpty ? "new project" : name, rename: name.isEmpty && !quiet, navigate: !quiet)
-            if !name.isEmpty || quiet { banner = "new project “\(display(name.isEmpty ? "new project" : name))”" }
+            newProject(in: list, name: name.isEmpty ? "new sublist" : name, rename: name.isEmpty && !quiet, navigate: !quiet)
+            if !name.isEmpty || quiet { banner = "new sublist “\(display(name.isEmpty ? "new sublist" : name))”" }
             return name.isEmpty && !quiet
         case .group(let name):
             newGroup(name.isEmpty ? "new group" : name, rename: name.isEmpty && !quiet)
@@ -579,8 +687,14 @@ final class AppModel: ObservableObject {
         anchor = id
     }
 
+    /// On a board, the tasks of the column this one's in (↑ ↓ keep to it).
+    func columnTasks(of id: String) -> [TaskModel]? {
+        guard onBoard else { return nil }
+        return groups.first { !isFolded($0) && $0.tasks.contains { $0.id == id } }?.tasks
+    }
+
     func moveSelection(_ delta: Int, extend: Bool = false) {
-        let tasks = visible
+        let tasks = selection.isEmpty ? visible : anchor.flatMap(columnTasks(of:)) ?? visible
         guard !tasks.isEmpty else { return }
         // Nothing selected (Escape let go of it): from the top (or the foot), not where it was.
         let current = selection.isEmpty ? nil : anchor.flatMap { id in tasks.firstIndex { $0.id == id } }
@@ -592,6 +706,23 @@ final class AppModel: ObservableObject {
     }
 
     func selectAll() { selection = Set(visible.map(\.id)) }
+
+    /// On a board, ← →: the task as far down the next column over (one with tasks showing), or the
+    /// first column's first task if nothing's selected.
+    func moveColumn(_ delta: Int) {
+        let columns = groups.filter { !isFolded($0) && !$0.tasks.isEmpty }
+        guard !columns.isEmpty else { return }
+        guard !selection.isEmpty, let anchor, let at = columns.firstIndex(where: { $0.tasks.contains { $0.id == anchor } }),
+              let row = columns[at].tasks.firstIndex(where: { $0.id == anchor }) else {
+            return moveSelection(1)
+        }
+        let next = min(max(at + delta, 0), columns.count - 1)
+        guard next != at else { return }
+        let id = columns[next].tasks[min(row, columns[next].tasks.count - 1)].id
+        selection = [id]
+        self.anchor = id
+        editing = nil
+    }
 
     /// Coming down into the list (from quick add or the filter): what's selected, if it shows;
     /// else the first task.
@@ -642,15 +773,30 @@ final class AppModel: ObservableObject {
     /// Done, or on its way to being.
     func isDone(_ task: TaskModel) -> Bool { task.done || completing.contains(task.id) }
 
+    /// What's selected and shown (a filter or a fold may hide some): never what can't be seen.
     func deleteSelected() {
-        let ids = targets
+        let shown = Set(visible.map(\.id))
+        delete(targets.filter(shown.contains))
+    }
+
+    /// Lets go of selected tasks that aren't shown any more (filtered out, folded away, done and hidden).
+    func pruneSelection() {
+        let shown = Set(visible.map(\.id))
+        let kept = selection.filter(shown.contains)
+        if kept != selection { selection = kept }
+        if let anchor, !shown.contains(anchor) { self.anchor = kept.first }
+    }
+
+    func delete(_ ids: [String]) {
         guard !ids.isEmpty else { return }
         let after = visible.drop { !ids.contains($0.id) }.first { !ids.contains($0.id) }?.id
+        let kept = store.entries(ids)
         withAnimation(.easeInOut(duration: 0.22)) {
             store.delete(ids)
             selection = after.map { [$0] } ?? []
             anchor = after
         }
+        saidDeleted(ids.count == 1 ? "deleted" : "deleted \(ids.count)", kept)
     }
 
     func setDue(_ day: String?, for ids: [String]? = nil) {
@@ -658,6 +804,7 @@ final class AppModel: ObservableObject {
         store.update(ids, day == nil ? "no date" : "reschedule") { task in
             var p = TaskPatch()
             p.due = .some(day)
+            p.target = .some(nil)
             if day == nil { p.time = .some(nil) }
             if day != nil { p.someday = false }
             return p
@@ -709,7 +856,10 @@ final class AppModel: ObservableObject {
         if !title.isEmpty, title != current.title { p.title = title }
         if let due = edit.due {
             p.due = .some(due)
-            p.time = .some(edit.time)
+            p.target = .some(nil)
+            // "/tomorrow" keeps the time it had; "/fri5pm" says one.
+            if let time = edit.time { p.time = .some(time) }
+            if !edit.someday { p.someday = false }
         }
         if edit.pinned { p.pinned = true }
         if edit.someday { p.someday = true }
@@ -755,18 +905,58 @@ final class AppModel: ObservableObject {
     }
 
     /// Drops: tasks dragged here (as "toyl:id,id"), or text from anywhere (a task a line).
-    func drop(_ items: [String], list: String, section: String?, before: String?, project: String?? = nil) -> Bool {
+    /// `day`: text dropped under a day's heading (or by one of its rows) is due then.
+    func drop(_ items: [String], list: String, section: String?, before: String?, project: String?? = nil, day: String? = nil) -> Bool {
         for item in items where !item.hasPrefix("toyl-") {
             if item.hasPrefix("toyl:") {
                 let ids = item.dropFirst(5).split(separator: ",").map(String.init).filter { snap.task($0) != nil }
                 guard !ids.isEmpty else { continue }
-                store.place(ids, list: list, section: section, before: before)
-                if let project { store.update(ids, "project") { _ in var p = TaskPatch(); p.project = .some(project); return p } }
+                let section = section ?? snap.list(list)?.firstSection ?? ""
+                // One already in the list keeps its section (in progress stays in progress).
+                let sections = ids.map { id in snap.task(id).flatMap { $0.listId == list ? $0.sectionId : nil } ?? section }
+                // One undo step: where they go, and the sublist they join (or leave).
+                withAnimation(.snappy(duration: 0.25)) {
+                    store.change("move") { doc in
+                        for (id, section) in zip(ids, sections) { doc.place([id], list: list, section: section, before: before) }
+                        if let project {
+                            for id in ids {
+                                var p = TaskPatch()
+                                p.project = .some(project)
+                                doc.updateTask(id, p)
+                            }
+                        }
+                    }
+                }
             } else {
+                var drafts: [TaskDraft] = []
+                var placed: [Bool] = []
                 for line in item.split(whereSeparator: \.isNewline).map({ $0.trimmingCharacters(in: .whitespaces) }) where !line.isEmpty {
                     var draft = Quick.parse(line, lists: snap.lists, weekStart: snap.weekStart).draft(source: "drop")
-                    if draft.listId == nil && draft.newListName == nil { draft.listId = list; draft.sectionId = section }
-                    store.add(draft)
+                    var here = false
+                    if draft.listId == nil && draft.newListName == nil {
+                        draft.listId = list
+                        draft.sectionId = section
+                        if let project { draft.project = project }
+                        here = true
+                    }
+                    if let day, draft.due == nil, draft.target == nil { draft.due = day }
+                    if draft.newListName != nil { draft.newListId = UID.make() }
+                    draft.position = .bottom
+                    drafts.append((draft))
+                    placed.append(here)
+                }
+                guard !drafts.isEmpty else { continue }
+                let ids = drafts.map { _ in UID.make() }
+                let section = section ?? snap.list(list)?.firstSection ?? ""
+                withAnimation(.snappy(duration: 0.25)) {
+                    store.change(drafts.count == 1 ? "add" : "add \(drafts.count)") { doc in
+                        for (draft, id) in zip(drafts, ids) { _ = doc.addTask(draft, id: id) }
+                        // Where the line showed (else at the end), for the ones going in here.
+                        if let before {
+                            let here = zip(ids, placed).filter(\.1).map(\.0)
+                            if !here.isEmpty { doc.place(here, list: list, section: section, before: before) }
+                        }
+                    }
                 }
             }
         }
@@ -785,10 +975,54 @@ final class AppModel: ObservableObject {
         return id
     }
 
-    func renameList(_ id: String, to name: String) {
-        let name = name.trimmingCharacters(in: .whitespaces)
+    /// `keepMark`: the field held the name without its emoji, so the emoji stays.
+    func renameList(_ id: String, to name: String, keepMark: Bool = false) {
+        var name = name.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty else { return }
+        if keepMark, Mark(name) == nil, let mark = snap.list(id)?.mark { name = mark.text + " " + name }
         store.change("rename list") { $0.updateList(id, name: name) }
+    }
+
+    /// A list's emoji, chosen (or taken away), the rest of its name as it was. It's kept at the
+    /// start of the name, where Oyl and toyl.md read it.
+    func setEmoji(_ emoji: String?, list id: String) {
+        guard let list = snap.list(id), !list.isSpecial else { return }
+        let rest = list.mark.map(\.rest) ?? list.name
+        let name = [emoji, rest.isEmpty ? nil : rest].compactMap { $0 }.joined(separator: " ")
+        guard !name.isEmpty else { return }
+        store.change("emoji") { $0.updateList(id, name: name) }
+    }
+
+    /// Class tasks from the calendar, read out by Claude, into each course's list. On a thread of
+    /// its own: Claude takes a little while, and the window doesn't wait.
+    func pullClasses() {
+        banner = "reading the calendar…"
+        Thread.detachNewThread { [weak self] in
+            let said: String
+            do { said = try Actions.pullClasses(apply: true).summary } catch { said = "\(error)" }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.banner = said } }
+        }
+    }
+
+    /// A task's own color (nil: its list's again).
+    func setColor(_ color: String?, task id: String) {
+        var p = TaskPatch()
+        p.color = .some(color)
+        store.update(id, "color", p)
+    }
+
+    /// The color of a task's check circle: its own, else its list's (the inbox and ideas stay gray).
+    func ring(_ task: TaskModel) -> Color? {
+        if let own = task.color { return Theme.color(hex: own) }
+        guard let list = snap.list(task.listId), !list.isSpecial else { return nil }
+        return Theme.color(hex: list.color)
+    }
+
+    /// The colors a task can take: its list's in three shades, then the rest.
+    func colorChoices(_ task: TaskModel) -> [String] {
+        let base = snap.list(task.listId).flatMap { $0.isSpecial ? nil : $0.color }
+        let shades = base.map { [ListModel.shade($0, 0.45), $0, ListModel.shade($0, -0.3)] } ?? []
+        return shades + ListModel.palette.filter { $0 != base }
     }
 
     func setColor(_ color: String, list id: String) { store.change("color") { $0.updateList(id, color: color) } }
@@ -797,9 +1031,9 @@ final class AppModel: ObservableObject {
 
     /// A new project in a list, its name ready to type.
     @discardableResult
-    func newProject(in list: String, name: String = "new project", rename: Bool = true, navigate: Bool = true) -> String {
+    func newProject(in list: String, name: String = "new sublist", rename: Bool = true, navigate: Bool = true) -> String {
         let id = UID.make()
-        withAnimation(.snappy(duration: 0.25)) { store.change("new project") { $0.addProject(to: list, name: name, id: id) } }
+        withAnimation(.snappy(duration: 0.25)) { store.change("new sublist") { $0.addProject(to: list, name: name, id: id) } }
         guard navigate else { return id }
         if place != .list(list), list != ListModel.inbox || place != .inbox { place = list == ListModel.inbox ? .inbox : .list(list) }
         setGroup(.project, for: place)
@@ -819,13 +1053,13 @@ final class AppModel: ObservableObject {
             setGroup(.project, for: place)
             selection = []
         }
-        banner = "“\(task.title)” is a project now"
+        banner = "“\(task.title)” is a sublist now"
     }
 
     func renameProject(_ id: String, in list: String, to name: String) {
         let name = name.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty else { return }
-        store.change("rename project") { $0.renameProject(id, in: list, to: name) }
+        store.change("rename sublist") { $0.renameProject(id, in: list, to: name) }
     }
 
     func deleteProject(_ id: String, in list: String) {
@@ -836,7 +1070,7 @@ final class AppModel: ObservableObject {
     func setProject(_ project: String?, list: String, for ids: [String]? = nil) {
         let ids = ids ?? targets
         withAnimation(.snappy(duration: 0.25)) {
-            store.update(ids, project == nil ? "no project" : "project") { _ in
+            store.update(ids, project == nil ? "no sublist" : "sublist") { _ in
                 var p = TaskPatch()
                 p.listId = list
                 p.project = .some(project)
@@ -895,8 +1129,10 @@ final class AppModel: ObservableObject {
     /// hand. In a list's view they go into that list (and project); where lists are mixed (today,
     /// a tag) each stays in its own list, placed before the next of its list after the spot. If
     /// the place was sorted another way, what's shown becomes the order by hand first (so nothing
-    /// else moves), and it's sorted by hand from then on.
-    func reorder(_ ids: [String], in group: TaskGroup, before: String?) {
+    /// else moves), and it's sorted by hand from then on. Dragged under another day's heading (or
+    /// "no date"), a task takes that day, keeping its time.
+    /// `byHand` false (dropped on a heading or a column's foot): it joins the group, and the sort's left as it was.
+    func reorder(_ ids: [String], in group: TaskGroup, before: String?, byHand: Bool = true) {
         let moving = ids.compactMap { snap.task($0) }
         guard !moving.isEmpty, !(before.map(ids.contains) ?? false) else { return }
         let movingIds = Set(moving.map(\.id))
@@ -911,12 +1147,13 @@ final class AppModel: ObservableObject {
         }
         let after = shown[start...].filter { !movingIds.contains($0.id) }
         let target = before.flatMap { snap.task($0) }
-        let byProject = groupMode(place) == .project && group.listId != nil
+        let byProject = group.bySublist
         let freeze: [(list: String, section: String, ids: [String])]
-        let wasSorted = sortMode(place) != .manual
+        let wasSorted = byHand && sortMode(place) != .manual
         if wasSorted {
             var runs: [(list: String, section: String, ids: [String])] = []
-            for task in shown where !movingIds.contains(task.id) {
+            // Folded headings' tasks too, or they'd come back unfolded in some other order.
+            for task in groups.flatMap(\.tasks) where !movingIds.contains(task.id) {
                 if let at = runs.firstIndex(where: { $0.list == task.listId && $0.section == task.sectionId }) {
                     runs[at].ids.append(task.id)
                 } else {
@@ -929,15 +1166,19 @@ final class AppModel: ObservableObject {
         }
         // Let go where it already was (a tiny drag): nothing to do, and the sort isn't changed.
         if moving.count == 1, let only = moving.first, let at = shown.firstIndex(where: { $0.id == only.id }),
+           group.tasks.contains(where: { $0.id == only.id }),
            group.listId == nil || only.listId == group.listId, !byProject || only.project == group.projectId {
             let following = shown.dropFirst(at + 1).first?.id
             if before == following || (before == nil && group.tasks.last?.id == only.id) { return }
         }
         var moves: [(id: String, list: String, section: String, before: String?, project: String??)] = []
+        let day: String?? = group.day.map { .some($0) } ?? (group.id == "day:~none" ? .some(nil) : nil)
+        let redate = day == nil ? [] : moving.filter { task in !group.tasks.contains { $0.id == task.id } && (task.due != day! || task.target != nil) }.map(\.id)
         for task in moving {
             let list = group.listId ?? task.listId
-            let section = target.flatMap { $0.listId == list ? $0.sectionId : nil }
-                ?? (task.listId == list ? task.sectionId : snap.list(list)?.firstSection ?? "")
+            // Its own section if it stays in its list (sections aren't shown: in progress stays in
+            // progress, and none is caught from the row it's dropped by); a new list's first.
+            let section = task.listId == list ? task.sectionId : snap.list(list)?.firstSection ?? ""
             let next = after.first { $0.listId == list && $0.sectionId == section }?.id
             let project: String?? = byProject ? .some(group.projectId) : task.listId != list ? .some(nil) : nil
             moves.append((task.id, list, section, next, project))
@@ -951,6 +1192,15 @@ final class AppModel: ObservableObject {
                         var p = TaskPatch()
                         p.project = .some(project)
                         doc.updateTask(move.id, p)
+                    }
+                }
+                if let day {
+                    for id in redate {
+                        var p = TaskPatch()
+                        p.due = .some(day)
+                        p.target = .some(nil)
+                        if day == nil { p.time = .some(nil) } else { p.someday = false }
+                        doc.updateTask(id, p)
                     }
                 }
             }
@@ -1155,6 +1405,7 @@ final class AppModel: ObservableObject {
                     store.update(ids, time == nil ? "reschedule" : "time") { _ in
                         var p = TaskPatch()
                         p.due = .some(day)
+                        p.target = .some(nil)
                         if !keepTime { p.time = .some(time) }
                         p.someday = false
                         return p
@@ -1218,6 +1469,34 @@ final class AppModel: ObservableObject {
             let taken = MainActor.assumeIsolated { self.listKey(event, in: window, quickEntry: quickEntry) }
             return taken ? nil : event
         }
+        // A click anywhere but the title being changed stops changing it (what was typed is kept).
+        // A triple-click on a task opens its sublist's add line (the field would take the
+        // second and third clicks, so they're caught here, before it).
+        clickWatch = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self, weak window] event in
+            guard let self, let window, event.window === window else { return event }
+            let triple = event.type == .leftMouseDown && event.clickCount == 3
+            let taken = MainActor.assumeIsolated {
+                DropLine.shared.settle()
+                if triple, let id = self.hoveredTask, let task = self.snap.task(id), !task.done {
+                    self.editing = nil
+                    self.selection = [id]
+                    withAnimation(.snappy(duration: 0.2)) { self.addingSublist = id }
+                    return true
+                }
+                self.clickedOff(event, in: window)
+                return false
+            }
+            return taken ? nil : event
+        }
+    }
+    private var clickWatch: Any?
+
+    /// A click off the title being changed stops changing it.
+    private func clickedOff(_ event: NSEvent, in window: NSWindow) {
+        guard editing != nil else { return }
+        if let field = InkField.named("title"), field.window === window,
+           field.bounds.contains(field.convert(event.locationInWindow, from: nil)) { return }
+        editing = nil
     }
 
     /// Whether the key was the list's (and so goes no further).
@@ -1234,7 +1513,7 @@ final class AppModel: ObservableObject {
             if !showTasks || !focusQuickAdd() { quickEntry() }
             return true
         case 126 where list: // up
-            if !shift, let anchor, !selection.isEmpty, visible.first?.id == anchor {
+            if !shift, let anchor, !selection.isEmpty, (columnTasks(of: anchor) ?? visible).first?.id == anchor {
                 selection = []
                 focusQuickAdd()
             } else {
@@ -1243,6 +1522,9 @@ final class AppModel: ObservableObject {
             return true
         case 125 where list: // down
             moveSelection(1, extend: shift)
+            return true
+        case 123 where list && onBoard, 124 where list && onBoard: // left, right: the next column over
+            moveColumn(event.keyCode == 123 ? -1 : 1)
             return true
         case 49 where list && !selection.isEmpty: // space
             setShown(.details, !showInspector)
@@ -1287,7 +1569,8 @@ final class AppModel: ObservableObject {
     /// A scroll from the trackpad: whether it was a swipe on a task (and so not a scroll). The
     /// window's scroll watcher's (and `__keys`').
     func swiped(_ event: NSEvent) -> Bool {
-        guard event.hasPreciseScrollingDeltas else { return false }
+        // A board scrolls sideways: no swipes on it.
+        guard event.hasPreciseScrollingDeltas, !onBoard || swipeTrack != nil else { return false }
         if event.phase.isEmpty, !event.momentumPhase.isEmpty {
             if event.momentumPhase.contains(.ended) || event.momentumPhase.contains(.cancelled) { defer { swallowMomentum = false }; return swallowMomentum }
             return swallowMomentum
@@ -1339,9 +1622,10 @@ final class AppModel: ObservableObject {
                     }
                 }
             } else {
+                let kept = store.entries([track.id])
                 withAnimation(.easeInOut(duration: 0.22)) { store.delete([track.id]) }
                 selection.remove(track.id)
-                banner = "deleted"
+                saidDeleted("deleted", kept)
             }
             return true
         }
@@ -1370,6 +1654,45 @@ final class AppModel: ObservableObject {
                 }
             }
         }
+    }
+
+    /// Several into their lists' "in progress" sections at once (dropped on in progress), one undo step;
+    /// a list without one gets one.
+    func putInProgress(_ ids: [String]) {
+        let tasks = ids.compactMap { snap.task($0) }.filter { !isInProgress($0) }
+        guard !tasks.isEmpty else { return }
+        var made: [String: String] = [:]
+        for task in tasks where snap.list(task.listId)?.sections.contains(where: { $0.name.lowercased() == "in progress" }) == false {
+            if made[task.listId] == nil { made[task.listId] = UID.make() }
+        }
+        let snap = self.snap
+        withAnimation(.snappy(duration: 0.25)) {
+            store.change(tasks.count == 1 ? "in progress" : "in progress \(tasks.count)") { doc in
+                for (list, section) in made { _ = doc.addSection(to: list, name: "in progress", id: section) }
+                for task in tasks {
+                    guard let section = snap.list(task.listId)?.sections.first(where: { $0.name.lowercased() == "in progress" })?.id ?? made[task.listId] else { continue }
+                    var p = TaskPatch()
+                    p.listId = task.listId
+                    p.sectionId = section
+                    doc.updateTask(task.id, p)
+                }
+            }
+        }
+    }
+
+    /// A new sublist in a task's list, with the task in it: one step, and the window stays where it is.
+    func newSublist(for taskId: String) {
+        guard let task = snap.task(taskId) else { return }
+        let id = UID.make()
+        withAnimation(.snappy(duration: 0.25)) {
+            store.change("new sublist") { doc in
+                doc.addProject(to: task.listId, name: "new sublist", id: id)
+                var p = TaskPatch()
+                p.project = .some(id)
+                doc.updateTask(taskId, p)
+            }
+        }
+        renaming = "project:" + id
     }
 
     /// In progress, with a timer going on it (a long swipe right).

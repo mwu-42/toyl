@@ -14,8 +14,16 @@ final class CanvasBridge: ObservableObject {
 
     init(store: Store) {
         self.store = store
-        every = Timer.scheduledTimer(withTimeInterval: 1800, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.pull() } }
+        every = Timer.scheduledTimer(withTimeInterval: 1800, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.pull(); self?.pullClassesWeekly() }
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in self?.pull() }
+    }
+
+    /// Class tasks from the calendar, a week after the last pull (only once one's been asked for).
+    private func pullClassesWeekly() {
+        guard GoogleAuth.isConnected, ClassPull.claudePath != nil, ClassPull.Settings.load().due() else { return }
+        Thread.detachNewThread { _ = try? Actions.pullClasses(apply: true) }
     }
 
     private func change(_ edit: (inout CanvasSettings) -> Void) {
@@ -68,7 +76,8 @@ final class CanvasBridge: ObservableObject {
                 let outcome = Canvas.plan(items, snap: store.snap, settings: CanvasSettings.load())
                 if !outcome.drafts.isEmpty || !outcome.patches.isEmpty || !outcome.finish.isEmpty {
                     let ids = outcome.drafts.map { _ in UID.make() }
-                    store.change(outcome.said.isEmpty ? "canvas" : outcome.said, undoable: false) { Canvas.apply(outcome, ids: ids, to: &$0) }
+                    let next = outcome.finish.map { _ in UID.make() }
+                    store.change(outcome.said.isEmpty ? "canvas" : outcome.said, undoable: false) { Canvas.apply(outcome, ids: ids, next: next, to: &$0) }
                 }
                 Canvas.finish(outcome)
                 settings = CanvasSettings.load()

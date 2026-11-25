@@ -45,7 +45,7 @@ final class PhoneLink: ObservableObject {
     static let cookie = "toyl"
 
     private unowned let model: AppModel
-    private let defaults = UserDefaults.standard
+    private let defaults = Paths.defaults
     private var server: PhoneServer?
     private var saved = Date.distantPast
     private var lastSeen: [String: Date] = [:]

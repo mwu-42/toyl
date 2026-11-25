@@ -12,6 +12,8 @@ line, and an MCP server (`toyl mcp`).
 ./build.sh --no-install  # just build/toyl.app (don't leave it around: it shows up as a second toyl)
 TOYL_HOME=/tmp/t toyl add "essay fri 5pm #cs"            # a scratch list
 TOYL_HOME=/tmp/t toyl __snapshot today /tmp/today.png   # the window, drawn offscreen
+TOYL_HOME=/tmp/t toyl __snapshot today /tmp/d.png detail:<id>   # one task's description alone
+TOYL_HOME=/tmp/t toyl __snapshot list:<id> /tmp/b.png kanban done details   # as a board, done ones shown, the description open
 TOYL_HOME=/tmp/t toyl __keys                            # keys pressed in the window offscreen, each checked
 ```
 
@@ -24,6 +26,9 @@ TOYL_HOME=/tmp/t toyl __keys                            # keys pressed in the wi
   `__snapshot <place> <file> calendar` draws the window with the calendar panel. Use `toyl google connect --no-browser` and fetch the printed loopback
   redirect yourself. With `TOYL_HOME` set, secrets live in that folder, not toyl-private.
 - Build with the command line tools' `swiftc` only. No Xcode project, no packages.
+- With `TOYL_HOME`, the window's settings (panels, widths, sorts, views, folds) are a scratch set (`Paths.defaults`,
+  `local.toyl.scratch.<hash of the folder>`, emptied as each run starts and taken away when it ends), so `__keys` and `__snapshot` never change how the real window opens. Always
+  use `Paths.defaults`, never `UserDefaults.standard`.
 
 ## How it's built
 
@@ -95,8 +100,8 @@ It's the v3 format Oyl's to-do store reads, grown:
 - **Quick, small animations** (0.2–0.4s): a check pops and fades out, new rows slide in, counts roll.
 - **Places**: all (`anytime` inside; first, and where the window opens), inbox, today, in progress (`inProgress`:
   tasks in an "in progress" section, timers going first; a timer alone doesn't put a task there), ideas (loose ideas and
-  anything put off: `someday` in the file), timers. No upcoming or logbook in the window (the command line and
-  agents can still ask for them). **No line of description under a place's title.**
+  anything put off: `someday` in the file), timers, done (`logbook`: what's been checked off, by the day it was done,
+  newest first). No upcoming in the window (the command line and agents can still ask for it). **No line of description under a place's title.**
 - **Panels** (`Panel`, `AppModel.panelOrder`): to-dos, details, calendar by default, dragged into any order by
   the grip at each one's top. The sidebar stays at the left edge. The line beside a panel resizes the one on the
   far side of it from the to-dos, so the calendar's edge always resizes the calendar.
@@ -109,7 +114,7 @@ It's the v3 format Oyl's to-do store reads, grown:
   delete. Rows have no timer button: the soft left swipe is it.
 - **The keys are the window's** (`AppModel.watchKeys`, a key watcher, not SwiftUI focus): whenever nothing's being
   typed, Return starts a new task (the caret in quick add; quick entry with the page hidden), a typed letter starts
-  one, ↑ ↓ move, space shows the description, ⌫ deletes, Escape lets go. A click on a task (or ⌘E) edits its title,
+  one, ↑ ↓ move (← → from column to column on a board), space shows the description, ⌫ deletes, Escape lets go. A click on a task (or ⌘E) edits its title,
   the caret where the click was (`AppModel.editingAt`, `PlainField(caretAt:)`); ⌘/⇧-click only selects. Return
   never edits. Fields take the caret themselves (`PlainField` `autofocus`, `name`, `focus`) and let go with
   `Keys.letGo()` only when closed by a key, never on a click elsewhere. A title being typed is kept however it
@@ -129,18 +134,20 @@ It's the v3 format Oyl's to-do store reads, grown:
   `groups`, sidebar counts and autosort's guesses are kept per `Store.version` (and minute): don't recompute them
   in a view. A row's notes check is `NoteLinks.hasWords` (kept per text).
 - **Everything reorders by dragging** (`Reorder.swift`: `toylDrag` says what's being dragged, `columnDrop` shows a
-  line above or below by the pointer's half, or lights the row to drop into). Payloads are `Drag` strings
+  line above or below by the pointer's half, or lights the row to drop into; once the mouse is let go, however the
+  drag ended, `DropLine.end` tells every target to forget, and no line is taken with the mouse up). Payloads are `Drag` strings
   (`toyl:`, `toyl-list:`, `toyl-group:`, `toyl-filter:`, `toyl-place:`, `toyl-project:`, `toyl-sub:`…). Tasks:
   `AppModel.reorder`, which freezes what's shown into hand order and switches the place to "by hand" the first time;
   where lists mix (today, tags) a task keeps its list. One undo step per drag. The fixed places' order is
-  `placeOrder` (⌘1–6 follow). Tags and timers aren't reordered (tags have no order of their own).
+  `placeOrder` (⌘1–7 follow). Tags and timers aren't reordered (tags have no order of their own).
 - **Double-click any name to change it** (lists, projects, groups, filters, tags, sublist items, timers, titles,
   the page title). Rows whose first click already does something use `DoubleClick.second`, so it stays instant.
   The field goes over the words with `changedInPlace` (Theme.swift): the words stay, unseen, holding their room,
   and the field sits on their baseline, so nothing moves or changes height. Never swap a `Text` for a field, and
   never give an in-place field a height of its own. `__keys` checks this pixel by pixel.
-- **A heading's line adds a task** (`GroupHeading`): a click anywhere on it opens the + line under it; a
-  double-click on the name renames it (a single click there waits a moment to be sure). No + button on the right.
+- **A heading's line adds a task** (`GroupHeading`): a click anywhere on it opens the + line under it. A click on
+  the name folds its tasks away or back (`AppModel.folded`, kept across launches, a › when shut); a double-click on
+  the name renames it (a single click there waits a moment to be sure). No + button on the right.
 - **Quick add shorthand** (`Shorthand` in Quick.swift): `td`, `tmr`, `yd`, `nw`, `nm`, `eod`, `eow`, `eom`, `wknd`,
   `nxt`, `in 3d/2w/3mo`, said in full before tod's reading (yesterday is toyl's own). Two-letter ones only in lower
   case. `Quick.marks` finds the words read (the line minus the title, word by word) and `PlainField(marks:)`
@@ -148,7 +155,12 @@ It's the v3 format Oyl's to-do store reads, grown:
 - **Full screen survives a quit** (`AppDelegate.reopenFullScreen`): `window.fullScreen`, `window.display` and
   `window.normalFrame` are kept; it goes back at once on another display (handing the keys back), else when toyl
   is next made active. Never toggle full screen while testing.
-- **A row's sublist "add" line is hidden** until asked for (right-click › add subtask).
+- **The gray line under a title** (`MetaLine`): its pieces wrap (a "·" never starts or ends a line: `FlowSeparator`), and a click on the day (the month picker), the
+  repeat, the sublist or the list opens a small chooser for that one thing. A title being changed wraps too: the
+  words held under its field are what's typed (`TitleDraft`, `RowTitle`), so the row grows with it. Never swap the
+  row's title view for another (an `if` there loses the field).
+- **A row's sublist "add" line is hidden** until asked for (right-click › add subtask, or a triple-click on the task,
+  caught by `AppModel`'s click watcher since the title field takes the second and third clicks).
 - **A task's right-click menu has three things**: add subtask, duplicate (`AppModel.duplicate`, `Doc.duplicateTask`:
   a copy just under it, without its links or time spent), delete. Don't add more there: the rest lives in the menu
   bar, the description and swipes.
@@ -157,14 +169,18 @@ It's the v3 format Oyl's to-do store reads, grown:
   day, /pin, /idea, /timer do that and come out of the title; nothing else in a title is read. The menu there
   (`SlashPick(editing: true)`) offers days and task words only.
 - **Plain words** in what toyl says: no "puts it back"-style phrasing ("deleted", "restored").
-- **The last action** (`banner`) shows at the top right under the title and fades after a few seconds.
+- **The last action** (`banner`) shows at the top right under the title and fades after a few seconds. A delete's
+  has an "undo" (`saidDeleted`, `undoFromBanner`): it puts those tasks back as they were (a step of its own), whatever
+  ⌘Z would take back by then.
 - **Autosort everything** (`Actions.sortInbox`, the 🪄 icon in all's and the inbox's header, ⌥⌘A, `toyl autosort --all`): a named
   list, then the classifier (sure, with real word overlap), then Apple's model, which must also say YES to "same
   kind of thing". Never a loose guess: what fits nowhere stays in the inbox.
 - **No timers bar at the window's foot.** A running timer shows on its task and in timers; one that's gone off
   is said at the top.
 - **Projects** live in a list (`list.projects: [{id, name}]`, `task.project`): big headings in a list's view
-  (group by project, the default for lists). Moving a task to another list takes it out of its project.
+  (group by project, the default for lists), tasks in none first. **The window calls them sublists** ("new sublist",
+  `/sublist`, `/project` still works); a task's own sub-items are its **subtasks** there. The file, the command line
+  and agents still say project. Moving a task to another list takes it out of its project.
 - **Calendar**: day, week and month (`CalendarMode`); the today button always shows; events stay clearly
   colored (past ones barely faded). Dragging an event onto a task ties them one way (`event.follows`): the
   task takes the event's day, time, length and list, and toyl never writes to that event.
@@ -172,13 +188,44 @@ It's the v3 format Oyl's to-do store reads, grown:
 - **Links** show as cards in the details only, never on rows.
 - **No sections in the window**: a list is one list (no "group by section", no "add a section"). Sections still
   exist in the file; "in progress" (swipe right) is one, shown as a ◐ on the task.
+- **TickTick's ways, toyl's look**: where the owner's rules here don't say otherwise, the window works as TickTick
+  does; it keeps toyl's face, colors, lower case and quiet. Where a rule here says otherwise (no priorities, three
+  things on right-click, no upcoming, the gray line under a title, swipes), the rule wins.
+- **Kanban** (`ViewMode`, `AppModel.viewMode`/`setView`, kept per place in `views`; the header's column icon, view ›
+  kanban, ⌥⌘K, the view menu's picker): a place's headings side by side as columns (`KanbanBoard`, `KanbanColumn`),
+  288 wide, the board scrolling sideways and each column on its own. A list's columns are its sublists, "no sublist"
+  first, then a "new sublist" column; all's are the lists; grouped by day, the days. Headings the list leaves out
+  ("no sublist", "today") are named on a board, and fold there only (`AppModel.foldKey`/`isFolded`: a place's own
+  headings fold for that place alone). **No boxes**: rows are the list's
+  own `TaskRow`s under a `GroupHeading(column: true)`. Tasks drop on a column's heading or its foot to join it (that
+  sublist, that list, that day: `model.drop`, or `reorder(byHand: false)` for days, which leaves the sort alone).
+  No swipes on a board (it scrolls sideways). Done ones (show done) sit at each column's foot.
+- **Show done, in a list**: the done ones gather under a "done" heading at the bottom, the latest first. Headings
+  count what's still to do.
+- **Days are headings you can drop on**: a task dragged under a day's heading takes that day (its time kept), under
+  "no date" it's undated; a + line under a day's heading adds a task due then.
+- **The description, as TickTick's**: along the top the check, the day as a chip (a click opens `DuePicker`: today,
+  tomorrow, next week, next month in a click, as quick add reads them; a typed day; `MonthGrid`, toyl's own month in
+  Times and lower case, never AppKit's; a typed time; a repeat; clear) and the pin; then the
+  title, the notes right under it (no box), the subtasks; then list, sublist, tags, color; the timer, the calendar,
+  ideas and delete. The same picker opens from a row's day.
+- **The sidebar's order**: the places, the lists in their groups, archived, then filters, then tags.
+- **Class tasks from the calendar** (`ClassPull`, `toyl cal pull`, the menu bar): events naming a course list by its
+  code go to the `claude` command line (Haiku; `--tools "" --strict-mcp-config --safe-mode`, so no tools or MCP at all,
+  since an invite's words are anyone's; an empty folder of its own; two minutes at most; one pull at a time; a failed
+  weekly one waits six hours, `lastTry`), whose JSON answer becomes tasks in
+  each course's list, `source: "calendar"`. Only those events leave the Mac. Once pulled by hand it repeats weekly
+  (`CanvasBridge`'s tick, `classes.json` keeps the last pull and what came in, so nothing comes back twice).
 - **Canvas** (`Canvas`, `CanvasBridge`): planner API with the owner's token (knows what's submitted), or the
-  calendar feed. Tasks carry `canvas: {id, course, url}`, `source: "canvas"`; the course picks the list.
+  calendar feed. Tasks carry `canvas: {id, course, url}`, `source: "canvas"`; the course picks the list (`Canvas.list(for:)`:
+  the list whose course code is in the course's name, coded lists before whole names, the longest code winning).
 - **Late is quiet**: a soft red date and nothing else. No badges, red headings or red circles.
 - **Sublists, not steps**: a task's sub-items (`subtasks` in the file) are its sublist, always shown under it in
   the list. Setup instructions are indented sublists too, never numbered steps.
 - **Prompts are a word or two**: "new task", "when", "how long". No examples in fields.
-- **Panels resize** by dragging the line between them (`PanelDivider`); widths are kept.
+- **Panels resize** by dragging the line between them (`PanelDivider`); widths are kept. Dragged well past its
+  narrowest (90 points, `closeReach`), a panel (the sidebar, the description, the calendar) fades, and let go there it
+  closes, keeping its width for when it's shown again (`AppModel.closingPanel`).
 - **The calendar panel** (`CalendarPanel`) is Google Calendar itself, so it shows everything on the shown
   calendars (floor meetings too); rundowns elsewhere still leave them out.
 - **Email**: only what needs doing comes in (`MailRules`: packages first, then action words; lists and newsletters

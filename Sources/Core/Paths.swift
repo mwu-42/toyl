@@ -34,10 +34,30 @@ enum Paths {
     static var mail: URL { home.appendingPathComponent("mail.json") }
     /// Canvas: whether it's on, its site, when it was last read, which assignments have been seen.
     static var canvas: URL { home.appendingPathComponent("canvas.json") }
+    /// The class pull: when it last ran, and what it brought in.
+    static var classes: URL { home.appendingPathComponent("classes.json") }
 
     /// Whether this is the real list, not a `TOYL_HOME` one (only the real one is linked into
     /// agents and found by Oyl).
     static var isReal: Bool { (ProcessInfo.processInfo.environment["TOYL_HOME"] ?? "").isEmpty }
+
+    /// Where the window keeps its settings (which panels show, widths, sorts, folded headings): the
+    /// app's own, except with `TOYL_HOME`, when it's a scratch set, emptied as each run starts, so
+    /// trying things out (`__keys`, `__snapshot`) never changes how the real window opens.
+    static let defaults: UserDefaults = {
+        guard !isReal, let scratch = UserDefaults(suiteName: scratchSuite) else { return .standard }
+        scratch.removePersistentDomain(forName: scratchSuite)
+        // Gone again when the run ends.
+        atexit { UserDefaults.standard.removePersistentDomain(forName: Paths.scratchSuite) }
+        return scratch
+    }()
+
+    /// One for each scratch folder, so two runs at once (two `__keys`) don't share settings.
+    static var scratchSuite: String {
+        let home = ProcessInfo.processInfo.environment["TOYL_HOME"] ?? ""
+        let hash = home.unicodeScalars.reduce(UInt64(1469598103934665603)) { ($0 ^ UInt64($1.value)) &* 1099511628211 }
+        return "local.toyl.scratch." + String(hash, radix: 36)
+    }
 
     /// The installed app (what Claude and the command line are pointed at).
     static var installedApp: URL {

@@ -279,7 +279,7 @@ enum KeysTry {
             pressIn("/", 44)
             pressIn(String(UnicodeScalar(0xF701)!), 125)
             pressIn("\r", 36)
-            check("quick entry: / opens the menu, ↓ Return takes a word", (entry.firstResponder as? NSTextView)?.string == "/project " && closed == 1,
+            check("quick entry: / opens the menu, ↓ Return takes a word", (entry.firstResponder as? NSTextView)?.string == "/sublist " && closed == 1,
                   "'\((entry.firstResponder as? NSTextView)?.string ?? "")' \(closed)")
             pressIn("\u{1b}", 53)
 
@@ -287,10 +287,10 @@ enum KeysTry {
             model.place = .anytime
             spin(0.3)
             enter()
-            type("/pro")
-            check("/pro: the words it could be show", Quick.commandsStarting(text("quick")).first?.word == "project")
+            type("/sub")
+            check("/sub: the words it could be show", Quick.commandsStarting(text("quick")).first?.word == "sublist")
             tab()
-            check("…Tab finishes it", text("quick") == "/project ", "'\(text("quick"))'")
+            check("…Tab finishes it", text("quick") == "/sublist ", "'\(text("quick"))'")
             escape()
             type("/list groceries")
             if let picture = arguments.first {
@@ -335,7 +335,138 @@ enum KeysTry {
             shorthand()
             slashMenu()
             steady()
+            board()
             return finish()
+        }
+
+        /// A list as a board (kanban): a column for each sublist, tasks moved between them, ← →;
+        /// done ones at their column's foot (in a list, under "done"); folding lets go; a delete's
+        /// undo; a task dragged under a day's heading takes that day.
+        func board() {
+            func right() { press(String(UnicodeScalar(0xF703)!), 124) }
+            func left() { press(String(UnicodeScalar(0xF702)!), 123) }
+            model.addingTo = nil
+            model.leaveTyping()
+            let list = model.newList("board", rename: false, navigate: false)
+            let first = model.newProject(in: list, name: "first", rename: false, navigate: false)
+            let second = model.newProject(in: list, name: "second", rename: false, navigate: false)
+            func add(_ title: String, _ project: String?) -> String {
+                model.store.add({ var x = TaskDraft(title: title); x.listId = list; x.project = project; return x }())
+            }
+            let loose = add("loose one", nil), a = add("in first", first), b = add("in second", second)
+            model.place = .list(list)
+            model.setGroup(.project, for: model.place)
+            model.setView(.kanban, for: model.place)
+            spin(0.5)
+            check("kanban: a column for each sublist, the loose ones first",
+                  model.onBoard && model.groups.map(\.id) == ["loose:" + list, "project:" + first, "project:" + second], "\(model.groups.map(\.id))")
+            model.selection = []
+            right()
+            check("→ with nothing selected: the first column's first", model.selection == [loose], "\(model.selection)")
+            right()
+            check("→ the next column", model.selection == [a])
+            right(); right()
+            check("→ stops at the last column", model.selection == [b])
+            left()
+            check("← back a column", model.selection == [a])
+            down()
+            check("↓ keeps to its column (the last in it stays)", model.selection == [a], "\(model.selection)")
+            // "no sublist" folded on the board: back in the list (where it has no heading), its tasks still show.
+            if let looseColumn = model.groups.first(where: { $0.id == "loose:" + list }) {
+                model.fold(looseColumn)
+                spin(0.2)
+                check("a board's column folds", !model.visible.contains { $0.id == loose })
+                model.setView(.list, for: model.place)
+                spin(0.3)
+                check("…but in the list, with no heading to open it, its tasks show", model.visible.contains { $0.id == loose })
+                model.setView(.kanban, for: model.place)
+                if let again = model.groups.first(where: { $0.id == "loose:" + list }) { model.fold(again) }
+                spin(0.2)
+            }
+            model.selection = []
+            if let column = model.groups.first(where: { $0.projectId == second }) {
+                _ = model.drop(["toyl:" + a], list: list, section: column.sectionId, before: nil, project: .some(second))
+                spin(0.3)
+                check("dropped on another column, it joins that sublist", model.snap.task(a)?.project == second)
+                model.store.undoManager.undo()
+                spin(0.3)
+                check("…one ⌘z takes it back", model.snap.task(a)?.project == first && model.snap.task(a)?.listId == list)
+            }
+            _ = model.drop(["toyl:" + b], list: list, section: nil, before: nil, project: .some(nil))
+            spin(0.3)
+            check("dropped on no sublist's column, it leaves its sublist", model.snap.task(b)?.project == nil && model.snap.task(b)?.listId == list)
+            model.place = .inbox
+            spin(0.2)
+            check("the board is that list's alone", !model.onBoard)
+            model.place = .list(list)
+            spin(0.2)
+            check("…and it's still a board when it's back", model.onBoard)
+            model.store.toggle([loose])
+            model.showDone = true
+            spin(0.4)
+            check("kanban: done ones at the foot of their column", model.groups.first?.tasks.last?.id == loose, "\(model.groups.first?.tasks.map(\.title) ?? [])")
+            model.setView(.list, for: model.place)
+            spin(0.4)
+            check("a list: done ones together under “done”, at the bottom", model.groups.last?.id == "done" && model.groups.last?.tasks.map(\.id) == [loose],
+                  "\(model.groups.map(\.id))")
+            model.showDone = false
+            model.select(a)
+            let firstHeading = model.groups.first { $0.projectId == first }
+            if let firstHeading { model.fold(firstHeading) }
+            spin(0.3)
+            check("folding a heading lets go of what's under it", !model.selection.contains(a) && model.anchor != a)
+            if let firstHeading { model.fold(firstHeading) }
+            model.selection = [a]
+            model.deleteSelected()
+            spin(0.3)
+            check("a delete says so, with undo", model.snap.task(a) == nil && model.banner == "deleted" && model.bannerUndo != nil)
+            model.undoFromBanner()
+            spin(0.3)
+            check("…which brings it back", model.snap.task(a) != nil && model.banner == nil)
+            // Grouped by day: dragged under a day's heading, it takes that day (keeping its time).
+            let soon = Day.adding(2, to: Day.today()) ?? Day.today()
+            let c = model.store.add({ var x = TaskDraft(title: "on that day"); x.listId = list; x.due = soon; return x }())
+            var timed = TaskPatch()
+            timed.due = .some(Day.today())
+            timed.time = .some("15:00")
+            model.store.update(a, "time", timed)
+            model.place = .anytime
+            model.setGroup(.day, for: .anytime)
+            let sortBefore = model.sortMode(.anytime)
+            spin(0.4)
+            if let day = model.groups.first(where: { $0.tasks.contains { $0.id == c } }) {
+                model.reorder([a], in: day, before: nil, byHand: false)
+                spin(0.3)
+                check("dragged under a day's heading, it takes that day", model.snap.task(a)?.due == soon && model.snap.task(a)?.time == "15:00",
+                      "\(model.snap.task(a)?.due ?? "none")")
+            } else {
+                check("a day's heading to drag under", false, "\(model.groups.map(\.id))")
+            }
+            if let none = model.groups.first(where: { $0.id == "day:~none" }) {
+                model.reorder([a], in: none, before: nil, byHand: false)
+                spin(0.3)
+                check("…under “no date”, it's undated", model.snap.task(a)?.due == nil && model.snap.task(a)?.time == nil)
+            }
+            check("…and the sort's left as it was", model.sortMode(.anytime) == sortBefore)
+            // A drop line can't be taken once the mouse is up (a late word after a drop), and a drag's
+            // end lets go of any there is.
+            DropLine.shared.take(UUID())
+            check("no drop line with the mouse up", DropLine.shared.owner == nil)
+            let ends = DropLine.shared.ended
+            DropLine.shared.end()
+            check("…and a drag's end tells every drop target", DropLine.shared.ended == ends + 1 && DropLine.shared.owner == nil)
+            model.setGroup(.list, for: .anytime)
+            // In today: a late one dragged onto the top of today's first is due today (not let go where it was).
+            let late = model.store.add({ var x = TaskDraft(title: "late one"); x.listId = list; x.due = Day.adding(-2, to: Day.today()); return x }())
+            let t1 = model.store.add({ var x = TaskDraft(title: "today one"); x.listId = list; x.due = Day.today(); return x }())
+            model.place = .today
+            spin(0.4)
+            if let todays = model.groups.first(where: { $0.id == "today" }), let top = todays.tasks.first?.id {
+                model.reorder([late], in: todays, before: top)
+                spin(0.3)
+                check("today: a late one dragged onto today's first is due today", model.snap.task(late)?.due == Day.today(),
+                      "\(model.snap.task(late)?.due ?? "none") \(t1)")
+            }
         }
 
         /// "/" opens a menu of slash words under the field: ↑ ↓ pick, Return or Tab or a click takes
@@ -345,7 +476,7 @@ enum KeysTry {
             model.addingTo = nil
             spin(0.3)
             let every = Quick.slashMenu("/")?.words.map(\.word) ?? []
-            check("/ at the start: what a line makes, then days", Array(every.prefix(9)) == ["list", "project", "group", "filter", "event", "timer", "stopwatch", "pin", "idea"]
+            check("/ at the start: what a line makes, then days", Array(every.prefix(9)) == ["list", "sublist", "group", "filter", "event", "timer", "stopwatch", "pin", "idea"]
                   && every.contains("nextfri") && every.last == "endofmonth", "\(every)")
             let after = Quick.slashMenu("essay /")?.words.map(\.word) ?? []
             check("…after a task's words, days first, then what goes on a task", after.first == "today" && Array(after.suffix(4)) == ["timer", "stopwatch", "pin", "idea"], "\(after)")
@@ -434,7 +565,7 @@ enum KeysTry {
                     }
                 }
                 spin(0.5)
-                check("a click on a word in the menu takes it (over the list)", target !== window && text("quick") == "/project " && field("quick")?.hasKeys == true,
+                check("a click on a word in the menu takes it (over the list)", target !== window && text("quick") == "/sublist " && field("quick")?.hasKeys == true,
                       "'\(text("quick"))' \(typing) menu window: \(target !== window) children \((window.childWindows ?? []).map { "\($0.frame) \($0.isVisible)" })")
                 check("…and the menu goes", window.childWindows?.contains { $0.isVisible } != true)
             }
@@ -446,9 +577,9 @@ enum KeysTry {
             if let group = model.groups.first(where: { $0.listId != nil }) {
                 withAnimation { model.addingTo = group.id }
                 spin(0.5)
-                type("/pro")
+                type("/sub")
                 tab()
-                check("the + line: Tab takes the word", text("under") == "/project ", "'\(text("under"))'")
+                check("the + line: Tab takes the word", text("under") == "/sublist ", "'\(text("under"))'")
                 escape()
                 spin(0.3)
             }
@@ -778,7 +909,12 @@ enum KeysTry {
             spin(0.3)
             click(1, at: name)
             spin(1.0)
-            check("…a single click on the name adds", model.addingTo == group?.id, "\(String(describing: model.addingTo))")
+            let shut = group.map { model.isFolded($0) } ?? false
+            check("…a single click on the name folds it, adding nothing", shut && model.addingTo == nil,
+                  "\(shut) \(String(describing: model.addingTo))")
+            if let group { model.fold(group) }
+            spin(0.3)
+            check("…and folding again opens it", group.map { !model.isFolded($0) } ?? false, "\(model.folded)")
             escape()
             spin(0.3)
             window.orderOut(nil)
@@ -855,9 +991,9 @@ enum KeysTry {
             let filters = model.snap.filters.map(\.id).filter { $0 == "f1" || $0 == "f2" }
             check("filters reorder", filters == ["f2", "f1"], "\(filters)")
 
-            // The fixed places (and ⌘1–6 with them).
+            // The fixed places (and ⌘1–7 with them).
             model.movePlace(.timers, before: .anytime)
-            check("places reorder", model.placeOrder.first == .timers && model.placeOrder.count == 6)
+            check("places reorder", model.placeOrder.first == .timers && model.placeOrder.count == AppModel.places.count)
             model.movePlace(.timers, before: nil)
             check("…and back", model.placeOrder.last == .timers)
 

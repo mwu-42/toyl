@@ -49,7 +49,8 @@ struct Snapshot {
 
 /// A place in the sidebar.
 enum Place: Hashable {
-    /// (Upcoming and logbook aren't in the window's sidebar; the command line and agents still ask for them.)
+    /// (Upcoming isn't in the window's sidebar; the command line and agents still ask for it. The logbook is
+    /// "done" there: what's been checked off, by the day.)
     case inbox, today, upcoming, anytime, logbook, ideas, timers
     /// Everything in its list's "in progress" section, the ones with a timer going first.
     case inProgress
@@ -109,6 +110,15 @@ enum SortMode: String, CaseIterable, Identifiable {
     }
 }
 
+/// How a place is laid out in the window: a list under headings, or those headings side by side
+/// as a board's columns (kanban).
+enum ViewMode: String, CaseIterable, Identifiable {
+    case list, kanban
+    var id: String { rawValue }
+    var name: String { rawValue }
+    var symbol: String { self == .list ? "list.bullet" : "rectangle.split.3x1" }
+}
+
 enum GroupMode: String, CaseIterable, Identifiable {
     case none, section, list, day, tag, project
     var id: String { rawValue }
@@ -141,6 +151,8 @@ struct TaskGroup: Identifiable, Equatable {
     /// A project's tasks: dropped or added here, they join it; its heading is big.
     var projectId: String?
     var big: Bool { projectId != nil }
+    /// A list's run by sublist (a sublist's, or those in none): a task joining it takes its sublist.
+    var bySublist: Bool { projectId != nil || id.hasPrefix("loose:") }
 }
 
 /// What each place holds, in what order, under what headings.
@@ -156,9 +168,9 @@ enum Views {
     static func defaultGroup(_ place: Place) -> GroupMode {
         switch place {
         case .inbox, .list: return .project
-        case .upcoming: return .day
+        case .upcoming, .logbook: return .day
         case .anytime, .ideas, .tag, .filter, .search: return .list
-        case .today, .logbook, .timers, .inProgress: return .none
+        case .today, .timers, .inProgress: return .none
         }
     }
 
@@ -601,7 +613,8 @@ struct Query: Equatable {
             case "has:timer": has = snap.timedTasks.contains(t.id)
             case "has:event": has = t.event != nil
             case "has:duration": has = t.duration != nil
-            default: has = true
+            // One toyl doesn't know (a typo, or has:watch from before) matches nothing, rather than everything.
+            default: has = false
             }
             if has != wanted { return false }
         }

@@ -7,6 +7,9 @@ enum CLI {
         "help", "today", "inbox", "upcoming", "anytime", "all", "someday", "logbook", "ideas", "progress", "ls", "list", "search", "show",
         "add", "idea", "done", "undo", "undone", "rm", "delete", "edit", "lists", "tags", "new-list", "agenda", "overview",
         "timer", "timers", "autosort", "md", "json", "path", "agents", "open", "mcp", "version", "connect", "google", "cal", "mail", "merge", "canvas", "project", "projects",
+        "duplicate",
+        // Taken out: said so, rather than quick-added as a task (or the app opened).
+        "watch",
         "--help", "-h", "--version",
     ]
 
@@ -61,6 +64,12 @@ enum CLI {
                 case .done: break
                 }
             case "mcp": return MCP.serve()
+            case "watch": throw Ops.Failure("watching was taken out of toyl")
+            case "duplicate":
+                let copy = try Actions.duplicate(args.positional.joined(separator: " "))
+                if args.has("json") { print(Ops.text(["task": Ops.json(copy, in: try Actions.snapshot())])) } else {
+                    print("duplicated: " + Ops.line(copy, in: try Actions.snapshot()))
+                }
             default:
                 // Anything else from the command link: quick add ("toyl buy milk fri").
                 try add(Args([command] + rest), idea: false)
@@ -193,6 +202,7 @@ enum CLI {
         request.duration = args.value("duration")
         request.project = args.value("project")
         if args.has("pin") { request.pinned = true }
+        request.color = args.value("color")
         if args.has("someday") { request.someday = true }
         request.subtasks = args.values("sub")
         request.idea = idea
@@ -252,6 +262,7 @@ enum CLI {
         if let tags = args.value("tags") { r.tags = tags.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }
         if args.has("pin") { r.pinned = true }
         if args.has("unpin") { r.pinned = false }
+        if let color = args.value("color") { r.color = color }
         if args.has("someday") { r.someday = true }
         if args.has("not-someday") { r.someday = false }
         r.repeats = args.value("repeat")
@@ -399,14 +410,15 @@ enum CLI {
         case "pull":
             let outcome = try Actions.pullCanvas(apply: !args.has("dry-run"))
             if args.has("json") {
-                return print(Ops.text(["added": outcome.added, "moved": outcome.moved, "done": outcome.done, "errors": outcome.errors]))
+                return print(Ops.text(["added": outcome.added, "moved": outcome.moved, "done": outcome.done, "sorted": outcome.sorted, "errors": outcome.errors]))
             }
             for error in outcome.errors { print("✕ " + error) }
             let verb = args.has("dry-run") ? "would add" : "added"
             for title in outcome.added { print("\(verb): \(title)") }
             for title in outcome.moved { print("moved: \(title)") }
             for title in outcome.done { print("done on canvas: \(title)") }
-            if outcome.errors.isEmpty, outcome.added.isEmpty, outcome.moved.isEmpty, outcome.done.isEmpty { print("nothing new from canvas") }
+            for title in outcome.sorted { print("into its course's list: \(title)") }
+            if outcome.errors.isEmpty, outcome.added.isEmpty, outcome.moved.isEmpty, outcome.done.isEmpty, outcome.sorted.isEmpty { print("nothing new from canvas") }
         case "token":
             guard let token = words.first else { throw Ops.Failure("toyl canvas token <token>") }
             Canvas.setToken(token)
@@ -594,6 +606,17 @@ enum CLI {
         let what = words.isEmpty ? "calendars" : words.removeFirst()
         let rules = CalendarRules.load()
         switch what {
+        case "pull":
+            // Class tasks: the class events go to Claude, what it finds comes in.
+            let days = args.value("days").flatMap(Int.init) ?? 21
+            let outcome = try Actions.pullClasses(days: days, apply: !args.has("dry-run"))
+            print(args.has("dry-run") ? outcome.wouldSay : outcome.summary)
+            let snap = try Actions.snapshot()
+            for draft in outcome.drafts {
+                let list = draft.listId.flatMap { snap.list($0)?.name } ?? "inbox"
+                print("  " + draft.title + " · " + (draft.due ?? "") + (draft.time.map { " " + $0 } ?? "") + " · " + list)
+            }
+            return .done
         case "suggest", "where":
             let snap = try Actions.snapshot()
             let ref = words.joined(separator: " ")
@@ -712,8 +735,8 @@ enum CLI {
               --list L --section S --tag t --due D --time T --aim A --notes N
               --repeat R --duration 30m --pin --someday --sub "a subtask"
           toyl idea <text>             into ideas
-          toyl done|undo|rm <id|title>
-          toyl edit <id|title> --title … --due fri --time 5pm --aim "next week" --list cs
+          toyl done|undo|rm|duplicate <id|title>
+          toyl edit <id|title> --title … --due fri --time 5pm --aim "next week" --list cs --color "#3b5bdb"|none
               --tag +new --tag -old --tags a,b --pin --unpin --someday --not-someday
               --repeat weekly --duration 45m --notes … --sub "add subtask" --check "subtask"
           toyl lists | tags | agenda [days] | overview
@@ -725,6 +748,7 @@ enum CLI {
           toyl cal suggest <task|title>   where your calendar rules put it
           toyl cal add <title> --cal a --label "cs 106b" --day fri --start 3pm --end 4pm
               (--for 1h, --all-day, --where, --notes, --task <id>, --tentative, --dry-run)
+          toyl cal pull [--days 21] [--dry-run]   class tasks from the calendar, read out by claude
           toyl connect [claude-desktop|claude-code|muse-code|command]   link toyl's mcp server
           toyl md | json | path | agents | open [place] | mcp | version
 
@@ -741,7 +765,7 @@ struct Args {
 
     static let valued: Set<String> = ["list", "section", "tag", "tags", "due", "time", "aim", "notes", "repeat", "duration", "title",
                                       "group", "color", "sub", "check", "minutes", "cal", "calendar", "label", "day", "date", "start", "from",
-                                      "end", "to", "for", "where", "location", "description", "task", "id", "secret", "project"]
+                                      "end", "to", "for", "where", "location", "description", "task", "id", "secret", "project", "days"]
 
     init(_ arguments: [String]) {
         var index = 0

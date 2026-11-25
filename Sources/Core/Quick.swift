@@ -487,10 +487,10 @@ extension Quick {
 
     /// The words, in the order they're offered while one's being typed, with what each makes.
     static let commands: [(word: String, makes: String)] = [
-        ("list", "a list"), ("project", "a project"), ("group", "a group of lists"),
+        ("list", "a list"), ("sublist", "a sublist"), ("group", "a group of lists"),
         ("filter", "a saved filter"), ("event", "a calendar event"), ("timer", "a timer"),
     ]
-    private static let commandAliases = ["proj": "project", "cal": "event", "calendar": "event"]
+    private static let commandAliases = ["proj": "sublist", "project": "sublist", "cal": "event", "calendar": "event"]
 
     // MARK: days as slash words
 
@@ -660,7 +660,9 @@ extension Quick {
         let days = daySlashWords(now: now, weekStart: weekStart)
         // A title being changed: days and what goes on a task, wherever it's typed (it makes nothing else).
         let offered = before.allSatisfy(\.isWhitespace) && !editing ? lineWords + days : days + taskWords
-        let words = offered.filter { $0.word.hasPrefix(key) && $0.word != key }
+        // Typed in full ("/nextweek"): that's the word, though longer ones start with it ("/nextweekend").
+        if !key.isEmpty, offered.contains(where: { $0.word == key }) { return nil }
+        let words = offered.filter { $0.word.hasPrefix(key) }
         return words.isEmpty ? nil : (slash..<input.endIndex, words)
     }
 
@@ -685,7 +687,7 @@ extension Quick {
             return .group(name: tidy(rest))
         case "filter":
             return .filter(query: rest)
-        case "project":
+        case "sublist":
             var name = rest
             var q = Quick()
             takeLists(&name, into: &q, lists: lists)

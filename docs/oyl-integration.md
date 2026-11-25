@@ -85,6 +85,7 @@ Everything is in `~/Library/Application Support/toyl/`. `TOYL_HOME` overrides th
 | `calendar.json` | read only: the next 15 days of the calendars the owner shows in toyl |
 | `calendar-rules.json`, `CALENDAR.md`, `AGENTS.md` | read only |
 | `mail.json` | not touch: which inboxes toyl reads, and which messages it has judged |
+| `canvas.json`, `classes.json`, `.classes.lock` | not touch: Canvas's settings, and the class pull's (when it last ran and tried, what came in; the lock held while one runs) |
 | `toyl.backup.json`, `backups/` | leave alone, apart from the ten-minute backup rule when you save |
 
 **Writing `toyl.json`:**
@@ -114,6 +115,7 @@ Keep every field you don't know. The format is the v3 format `TodStore.Boards` a
     task takes the event's day and time
   - `source?`: where it came from (`toyl`, `iphone`, `email`, `calendar`, `cli`, `mcp`, `link`, `drop`…)
   - `email?: {account, id, from, subject, link?}`: the email it was pulled from (`source: "email"`)
+  - `color?`: `"#rrggbb"`, the task's own color for its check circle (else its list's)
   - `canvas?: {id, course, url?, due?}`: the Canvas assignment it's for (`source: "canvas"`); `due` is Canvas's
     own last date, so a task moved by hand stays moved
   - `target?` (an aim): toyl no longer sets or shows it, but keep it

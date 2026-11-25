@@ -90,6 +90,8 @@ struct PlainField: NSViewRepresentable {
     /// Where a click was (in the window, from its top left): the caret goes there when it first
     /// takes the keys, rather than to the end.
     var caretAt: CGPoint?
+    /// Long words go on to the next line, the field as tall as they need (a title being changed).
+    var wraps = false
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -99,9 +101,10 @@ struct PlainField: NSViewRepresentable {
         field.isBezeled = false
         field.drawsBackground = false
         field.focusRingType = .none
-        field.lineBreakMode = .byTruncatingTail
-        field.cell?.wraps = false
-        field.cell?.isScrollable = true
+        field.lineBreakMode = wraps ? .byWordWrapping : .byTruncatingTail
+        field.cell?.wraps = wraps
+        field.cell?.isScrollable = !wraps
+        if wraps { field.usesSingleLineMode = false }
         field.delegate = context.coordinator
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -114,6 +117,13 @@ struct PlainField: NSViewRepresentable {
         field.onCommandReturn = onCommandSubmit ?? onSubmit
         context.coordinator.focus = focus
         return field
+    }
+
+    /// A wrapping field is as tall as its words at the width it's given.
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView field: NSTextField, context: Context) -> CGSize? {
+        guard wraps, let width = proposal.width, width.isFinite, let cell = field.cell else { return nil }
+        let size = cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude))
+        return CGSize(width: width, height: ceil(size.height))
     }
 
     func updateNSView(_ field: NSTextField, context: Context) {
@@ -327,10 +337,12 @@ struct CheckCircle: View {
     let done: Bool
     var late = false
     var size: CGFloat = 17
+    /// The task's color (its own or its list's); gray without one.
+    var ring: Color? = nil
 
     var body: some View {
         ZStack {
-            Circle().strokeBorder(Theme.faint, lineWidth: 1.2).opacity(done ? 0 : 1)
+            Circle().strokeBorder(ring ?? Theme.faint, lineWidth: ring == nil ? 1.2 : 1.5).opacity(done ? 0 : 1)
             if done {
                 Circle().fill(Theme.accent).transition(.scale(scale: 0.3).combined(with: .opacity))
                 Image(systemName: "checkmark").font(.system(size: size * 0.5, weight: .bold)).foregroundStyle(.white)

@@ -172,7 +172,9 @@ final class Store: ObservableObject {
     @discardableResult
     func add(_ draft: TaskDraft) -> String {
         let id = UID.make()
-        change("add") { $0.addTask(draft, id: id) }
+        var draft = draft
+        if draft.newListName != nil, draft.newListId == nil { draft.newListId = UID.make() }
+        change("add") { [draft] in _ = $0.addTask(draft, id: id) }
         return id
     }
 
@@ -194,6 +196,11 @@ final class Store: ObservableObject {
     func update(_ ids: [String], _ name: String = "change", _ patch: (TaskModel) -> TaskPatch) {
         let patches = ids.compactMap { id in snap.task(id).map { (id, patch($0)) } }
         change(name) { doc in for (id, p) in patches { doc.updateTask(id, p) } }
+    }
+
+    /// Tasks as they are in the file, to put back as they were.
+    func entries(_ ids: [String]) -> [(id: String, entry: [String: Any])] {
+        ids.compactMap { id in doc[task: id].map { (id, $0) } }
     }
 
     func delete(_ ids: [String]) {

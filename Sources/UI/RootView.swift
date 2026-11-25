@@ -12,12 +12,15 @@ struct RootView: View {
                 SidebarView(model: model)
                     .frame(width: model.sidebarWidth)
                     .background(Theme.sidebar)
-                PanelDivider(width: $model.sidebarWidth, range: 180...380, grows: .right, standard: 238)
+                    .opacity(model.closingPanel == "sidebar" ? 0.35 : 1)
+                PanelDivider(width: $model.sidebarWidth, range: 180...380, grows: .right, standard: 238,
+                             closing: closing("sidebar")) { withAnimation(.snappy(duration: 0.25)) { model.showSidebar = false } }
             }
             ForEach(Array(shown.enumerated()), id: \.element) { index, panel in
                 if index > 0 { divider(between: shown[index - 1], and: panel, tasksRight: (model.fillingPanel.flatMap { shown.firstIndex(of: $0) } ?? 0) >= index) }
                 view(of: panel)
                     .overlay(alignment: .top) { PanelGrip(model: model, panel: panel) }
+                    .opacity(model.closingPanel == panel.rawValue ? 0.35 : 1)
                     .transition(.opacity)
             }
         }
@@ -71,6 +74,11 @@ extension RootView {
         }
     }
 
+    /// Whether this panel's being dragged shut (its edge far past its narrowest).
+    func closing(_ name: String) -> Binding<Bool> {
+        Binding(get: { model.closingPanel == name }, set: { model.closingPanel = $0 ? name : (model.closingPanel == name ? nil : model.closingPanel) })
+    }
+
     /// The line between two panels resizes the one on the far side of it from the panel taking
     /// the spare width (the page, usually): so the calendar's edge always resizes the calendar.
     @ViewBuilder func divider(between left: Panel, and right: Panel, tasksRight: Bool) -> some View {
@@ -78,10 +86,11 @@ extension RootView {
         let grows: PanelDivider.Side = tasksRight ? .right : .left
         switch sized {
         case .details:
-            PanelDivider(width: $model.inspectorWidth, range: 260...520, grows: grows, standard: 322)
+            PanelDivider(width: $model.inspectorWidth, range: 260...520, grows: grows, standard: 322,
+                         closing: closing(sized.rawValue)) { model.setShown(.details, false) }
         case .calendar:
             PanelDivider(width: Binding(get: { model.calendarWidth }, set: { model.calendarWidth = $0 }), range: 240...1000, grows: grows,
-                         standard: model.calendarMode.standardWidth)
+                         standard: model.calendarMode.standardWidth, closing: closing(sized.rawValue)) { model.setShown(.calendar, false) }
         case .tasks:
             Rectangle().fill(Theme.rule).frame(width: 1)
         }
@@ -135,7 +144,8 @@ struct PanelGrip: View {
 }
 
 /// The line between two panels: drag it to make the panel wider or narrower; double-click it
-/// for the usual width.
+/// for the usual width. Dragged well past the panel's narrowest (`closeReach`), the panel fades,
+/// and let go there it closes (its width kept for when it's shown again); dragged back, it stays.
 struct PanelDivider: View {
     enum Side { case left, right }
     @Binding var width: CGFloat
@@ -143,8 +153,24 @@ struct PanelDivider: View {
     /// Which way dragging makes the panel wider: right for one on the left of the line.
     let grows: Side
     let standard: CGFloat
+    /// On while it's dragged far enough to close.
+    var closing: Binding<Bool>?
+    /// Closes the panel (none: it can't be).
+    var close: (() -> Void)?
+    /// How far past its narrowest it's dragged to close.
+    static let closeReach: CGFloat = 90
     @Local private var from: CGFloat?
     @Local private var hovering = false
+
+    init(width: Binding<CGFloat>, range: ClosedRange<CGFloat>, grows: Side, standard: CGFloat,
+         closing: Binding<Bool>? = nil, close: (() -> Void)? = nil) {
+        _width = width
+        self.range = range
+        self.grows = grows
+        self.standard = standard
+        self.closing = closing
+        self.close = close
+    }
 
     var body: some View {
         Rectangle()
@@ -162,9 +188,20 @@ struct PanelDivider: View {
                                 let start = from ?? width
                                 if from == nil { from = width }
                                 let moved = grows == .right ? drag.translation.width : -drag.translation.width
-                                width = min(max(start + moved, range.lowerBound), range.upperBound)
+                                let wanted = start + moved
+                                let shutting = close != nil && wanted < range.lowerBound - Self.closeReach
+                                if closing?.wrappedValue != shutting { withAnimation(.easeOut(duration: 0.15)) { closing?.wrappedValue = shutting } }
+                                width = min(max(wanted, range.lowerBound), range.upperBound)
                             }
-                            .onEnded { _ in from = nil }
+                            .onEnded { _ in
+                                // Let go far enough past its narrowest: it closes, at the width it had.
+                                if closing?.wrappedValue == true, let start = from {
+                                    width = start
+                                    close?()
+                                }
+                                closing?.wrappedValue = false
+                                from = nil
+                            }
                     )
                     .onTapGesture(count: 2) { withAnimation(.snappy(duration: 0.2)) { width = standard } }
             }
@@ -187,10 +224,6 @@ struct SidebarView: View {
                     ForEach(model.placeOrder.prefix(4), id: \.self) { place in SidebarRow(model: model, place: place) }
                     Spacer().frame(height: 10)
                     ForEach(model.placeOrder.dropFirst(4), id: \.self) { place in SidebarRow(model: model, place: place) }
-                    if !snap.filters.isEmpty {
-                        SidebarLabel(text: "filters")
-                        ForEach(snap.filters) { filter in SidebarRow(model: model, place: .filter(filter.id)) }
-                    }
                     ForEach(snap.groups) { group in
                         GroupHeader(model: model, group: group)
                         if !model.collapsedGroups.contains(group.id) {
@@ -209,6 +242,11 @@ struct SidebarView: View {
                     if !archived.isEmpty {
                         SidebarLabel(text: "archived")
                         ForEach(archived) { list in SidebarRow(model: model, place: .list(list.id)) }
+                    }
+                    // As TickTick has them: the lists, then filters, then tags.
+                    if !snap.filters.isEmpty {
+                        SidebarLabel(text: "filters")
+                        ForEach(snap.filters) { filter in SidebarRow(model: model, place: .filter(filter.id)) }
                     }
                     if !snap.tags.isEmpty {
                         SidebarLabel(text: "tags")
@@ -463,7 +501,16 @@ struct SidebarRow: View {
         case .list(let id):
             if let list = model.snap.list(id) {
                 Button("rename") { model.renaming = "list:" + id }
-                Button("new project") { model.newProject(in: id) }
+                Button("new sublist") { model.newProject(in: id) }
+                Menu("emoji") {
+                    ForEach(ListModel.emojiChoices, id: \.self) { emoji in
+                        Button(emoji == list.emoji ? "● " + emoji : emoji) { model.setEmoji(emoji, list: id) }
+                    }
+                    if list.mark != nil {
+                        Divider()
+                        Button("none") { model.setEmoji(nil, list: id) }
+                    }
+                }
                 Menu("color") {
                     ForEach(ListModel.palette, id: \.self) { color in
                         Button(color == list.color ? "● " + colorName(color) : colorName(color)) { model.setColor(color, list: id) }
@@ -506,7 +553,7 @@ struct SidebarRow: View {
     @ViewBuilder private var renameField: some View {
         switch place {
         case .list(let id):
-            RenameField(name: model.snap.list(id)?.name ?? "") { model.renameList(id, to: $0) } done: { model.renaming = nil }
+            RenameField(name: model.snap.list(id)?.bareName ?? "") { model.renameList(id, to: $0, keepMark: true) } done: { model.renaming = nil }
         case .filter(let id):
             RenameField(name: model.snap.filters.first { $0.id == id }?.name ?? "") { model.renameFilter(id, to: $0) } done: { model.renaming = nil }
         case .tag(let tag):
@@ -546,7 +593,7 @@ struct SidebarRow: View {
             return !text.isEmpty || !putOff.isEmpty
         case .today: model.setDue(Day.today(), for: ids)
         case .inProgress:
-            for id in ids where snap.task(id).map({ !model.isInProgress($0) }) ?? false { model.toggleInProgress(id) }
+            model.putInProgress(ids)
         case .tag(let tag): model.store.update(ids, "tag") { _ in var p = TaskPatch(); p.addTags = [tag]; return p }
         default: return false
         }

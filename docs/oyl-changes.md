@@ -95,3 +95,97 @@ When it's taken in, write `6` into `~/Oyl/.toyl-sync`.
 - Nothing changed in toyl.json, toyl.md, any field, or the code shared with Oyl.
 
 When it's taken in, write `7` into `~/Oyl/.toyl-sync`.
+
+## 8 · 2026-11-24 · a task's own color
+
+- A task may have `color`: `"#rrggbb"`, the color of its check circle, chosen in the description (its list's color
+  in three shades, or another from the list palette). Without it, the circle takes its list's color (the inbox and
+  ideas stay gray). Taking it away removes the field.
+- Duplicating a task copies its color.
+- A list's emoji can now be picked from a menu (right-click › emoji), but it's still kept where it always was: at
+  the start of the list's `name`. Nothing about names changed.
+- What Oyl should do: keep `color` on tasks it writes back (as with any field it doesn't know). Showing it is
+  optional: if Oyl draws check circles, it can tint the ring with `color`, else the list's color.
+
+When it's taken in, write `8` into `~/Oyl/.toyl-sync`.
+
+## 9 · 2026-11-24 · class tasks from the calendar
+
+- `toyl cal pull [--days 21] [--dry-run]` (and "pull class tasks from the calendar" in toyl's menu bar) reads the
+  Google Calendar events that name a course list by its code, asks the `claude` command line what needs doing in
+  them, and adds those as tasks in each course's list, with `source: "calendar"` (a new value of an existing field).
+- A task of the same title already in that list isn't added again, nor one pulled before (even if deleted since).
+- A new file in the folder, `classes.json`: `{lastPull, seen[]}`, when the pull last ran and what it brought in.
+  toyl's alone; Oyl can ignore it. Once pulled by hand, the app pulls again by itself a week after the last time.
+- `update_task` (MCP) takes `color` and `toyl edit` takes `--color "#rrggbb"|none`; MCP has `pull_class_tasks`.
+- What Oyl should do: nothing required. A `source` it doesn't know should be shown like any other task.
+
+When it's taken in, write `9` into `~/Oyl/.toyl-sync`.
+
+## 10 · 2026-11-24 · a task watches where its work is
+
+- A task may have `watch: {link, kind, since, seen?, title?, state?, count?, changed?}`: one link it watches, so
+  its row can say how the work is going and a click goes there.
+  - `link`: an https address, or a path on the Mac.
+  - `kind`: `pr`, `issue` or `repo` (GitHub), `doc` (a Google Doc, sheet, slides or Drive file), `file`, `folder`,
+    or `page` (any other link: nothing is looked at).
+  - `since`: when watching began (ms). `seen`: when the owner last opened it from toyl (ms).
+  - What toyl last saw there: `title` (lower case), `state` (`open`, `draft`, `merged`, `closed`), `count` (commits
+    since `since`, for a repository or a folder under git), `changed` (the last change there, ms).
+- While toyl's window is open it looks every few minutes (files and folders every two, GitHub and Google every
+  five) and writes the task only when what it saw changed, without touching `updatedAt`. GitHub goes through the
+  owner's `gh` command line; docs through toyl's Google sign-in, which now also asks to see Drive files' details
+  (`drive.metadata.readonly`) the next time it's connected.
+- Nothing is checked off by itself: a merged pull request only shows as merged.
+- Duplicating a task leaves its watch behind; the next of a repeating task doesn't carry it.
+- New: `toyl watch <task> <link|path>`, `toyl watch [task] [--check]`, `toyl watch <task> --stop`; MCP `watch_task`
+  and `check_watches`; the filter `has:watch`. `toyl show`/`ls` lines end with `watching: <status>`, and task JSON
+  has `watching: {link, kind, since, status, title?, state?, commits?, changed?, seen?, news?}`.
+- What Oyl should do: keep `watch` on tasks it writes back (as with any field it doesn't know). Showing it is
+  optional: a short status ("pr merged", "3 commits", "edited 2h ago") and a click that opens `link`.
+
+When it's taken in, write `10` into `~/Oyl/.toyl-sync`.
+
+## 11 · 2026-11-24 · task watching taken out again; kanban in toyl's window
+
+- **Watching is gone.** The owner changed their mind about entry 10, so take out whatever Oyl did for it:
+  - toyl no longer writes, reads or shows `watch` on a task. One already in a file is left alone, as any field
+    toyl doesn't know (keep it the same way).
+  - `toyl watch`, MCP `watch_task` and `check_watches`, and the filter `has:watch` are gone. `toyl show`/`ls`
+    lines no longer end with `watching: …`, and task JSON has no `watching`.
+  - toyl's Google sign-in no longer asks for Drive (`drive.metadata.readonly`).
+- **Kanban.** toyl's window can show a place as a board, its headings side by side as columns. It's a window
+  setting only: nothing in toyl.json, its files or the `toyl` command changed for it. A list's columns are its
+  projects (sublists), not its sections, so Oyl's sections mean what they did.
+- **Small changes Oyl may see in the file:**
+  - A task moved into another list (dragged, or dropped on a heading) leaves its `project`, as `updateTask`
+    already did. If Oyl moves tasks between lists, do the same.
+  - A duplicate leaves behind `repeated` and `repeatOf`, so the copy repeats on its own. Its subtasks get ids
+    made from its own (`<id>-0`, `<id>-1`…).
+  - `classes.json` gains `lastTry` (toyl's alone; ignore it).
+  - The next of a repeating task keeps its `project` now (and `color`, as before), and its subtasks get ids made
+    from its own.
+  - New ids are made from their owner's, not at random, where toyl makes several at once: a new list's sections
+    are `<listId>-s0`, `<listId>-s1`…; a new task's subtasks `<taskId>-0`, `<taskId>-1`…. They're still just ids:
+    don't read anything into their shape.
+  - A Canvas task toyl once moved out of the inbox into its course's list isn't moved again (moved back by
+    hand, it stays). `canvas.json` gains `sortedOut` (toyl's alone).
+- **The command:**
+  - `toyl watch …` says "watching was taken out of toyl" and fails (it no longer adds a task, or opens the app
+    when run by the app's own path).
+  - `toyl edit --color` and `toyl add --color` with something that isn't `#rrggbb` (or `none`) are errors, not a
+    silent clearing. MCP `add_task` takes `color` too.
+  - Task JSON (`toyl show --json`, `ls --json`, MCP) has `color` when a task has one.
+  - A filter word toyl doesn't know (`has:watch`, `is:whatever`) now matches nothing, where it used to match
+    everything.
+  - `toyl cal pull --days 7` reads its number (it was always 21), reads the calendars shown in toyl's window (not
+    every one shown in Google), and only lists whose names have a course code (not "trip 2026" or "week 1").
+  - New: `toyl duplicate <task>` and MCP `duplicate_task` (a copy just under it, as the window's duplicate).
+  - `toyl canvas pull --json` has `sorted`, MCP `pull_canvas` has `sorted_into_lists`: tasks moved out of the
+    inbox into their course's list.
+- What Oyl should do:
+  - Drop its watch status and link (if it showed them), and keep any `watch` field it finds.
+  - When Oyl makes the next of a repeating toyl task, carry `color` and `project` along with the tags, length and
+    pin, as toyl does, so the two apps agree.
+
+When it's taken in, write `11` into `~/Oyl/.toyl-sync`.

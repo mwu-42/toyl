@@ -51,6 +51,7 @@ enum Actions {
         var repeats: String?
         var duration: String?
         var pinned: Bool?
+        var color: String?
         var someday: Bool?
         var idea = false
         var subtasks: [String] = []
@@ -111,6 +112,10 @@ enum Actions {
             draft.duration = minutes
         }
         if let pinned = r.pinned { draft.pinned = pinned }
+        if let color = r.color, color != "none" {
+            guard let hex = ListModel.hex(color) else { throw Ops.Failure("“\(color)” isn't a color (\"#rrggbb\", or none)") }
+            draft.color = hex
+        }
         if let someday = r.someday { draft.someday = someday }
         draft.subtasks += r.subtasks.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
         let id = UID.make()
@@ -150,6 +155,8 @@ enum Actions {
         var addTags: [String] = []
         var removeTags: [String] = []
         var pinned: Bool?
+        /// "#rrggbb", or "none" for its list's again.
+        var color: String?
         var someday: Bool?
         var repeats: String?
         var duration: String?
@@ -196,6 +203,10 @@ enum Actions {
         p.addTags = r.addTags
         p.removeTags = r.removeTags
         p.pinned = r.pinned
+        if let color = r.color {
+            guard color == "none" || ListModel.hex(color) != nil else { throw Ops.Failure("“\(color)” isn't a color (\"#rrggbb\", or none)") }
+            p.color = .some(color == "none" ? nil : ListModel.hex(color))
+        }
         p.someday = r.someday
         if let repeats = r.repeats {
             guard let rule = Ops.repeats(repeats) else { throw Ops.Failure("“\(repeats)” isn't a repeat (daily, weekdays, weekly, biweekly, monthly, yearly)") }
@@ -505,6 +516,56 @@ extension Actions {
         return (list, id)
     }
 
+    /// Class tasks from Google Calendar, read out by Claude, into each course's list (unless
+    /// `apply` is false). `days`: how far ahead to look.
+    /// A copy of a task, just under it (as the window's duplicate): its words, day, list, sublist, tags,
+    /// notes and subtasks, not its links or time spent.
+    static func duplicate(_ ref: String) throws -> TaskModel {
+        let task = try Ops.task(ref, in: try snapshot())
+        let copy = UID.make()
+        let now = Date()
+        let saved = try save { _ = $0.duplicateTask(task.id, as: copy, now: now) }
+        guard let made = saved.task(copy) else { throw Ops.Failure("couldn't duplicate “\(task.title)”") }
+        return made
+    }
+
+    static func pullClasses(days: Int = 21, apply: Bool) throws -> ClassPull.Outcome {
+        guard GoogleAuth.isConnected else { throw Ops.Failure("google calendar isn't connected: toyl google connect") }
+        guard ClassPull.begin() else { throw Ops.Failure("a class pull is going already") }
+        defer { ClassPull.end() }
+        if apply {
+            var tried = ClassPull.Settings.load()
+            tried.lastTry = Date()
+            tried.save()
+        }
+        let snap = try snapshot()
+        let events = try waitFor { try await ClassPull.classEvents(snap: snap, days: days) }
+        guard !events.isEmpty else {
+            // Nothing on the calendar yet still counts as a pull (so the weekly ones begin).
+            if apply {
+                var settings = ClassPull.Settings.load()
+                settings.lastPull = Date()
+                settings.save()
+            }
+            return ClassPull.Outcome()
+        }
+        let reply = try ClassPull.ask(ClassPull.prompt(events))
+        // No list in the answer at all: it didn't work (not "nothing to do", which is []).
+        guard ClassPull.array(in: reply) != nil else { throw Ops.Failure("claude's answer had no list of tasks in it") }
+        let found = ClassPull.parse(reply)
+        var settings = ClassPull.Settings.load()
+        let outcome = ClassPull.plan(found, events: events, snap: try snapshot(), seen: Set(settings.seen))
+        guard apply else { return outcome }
+        if !outcome.drafts.isEmpty {
+            let ids = outcome.drafts.map { _ in UID.make() }
+            _ = try save { doc in for (draft, id) in zip(outcome.drafts, ids) { _ = doc.addTask(draft, id: id) } }
+        }
+        settings.lastPull = Date()
+        settings.seen = Array((settings.seen + outcome.seen.filter { !settings.seen.contains($0) }).suffix(2000))
+        settings.save()
+        return outcome
+    }
+
     /// Pulls what's due from Canvas into the list (unless `apply` is false).
     static func pullCanvas(apply: Bool) throws -> Canvas.Outcome {
         let settings = CanvasSettings.load()
@@ -515,7 +576,8 @@ extension Actions {
         guard apply else { return outcome }
         if !outcome.drafts.isEmpty || !outcome.patches.isEmpty || !outcome.finish.isEmpty {
             let ids = outcome.drafts.map { _ in UID.make() }
-            _ = try save { Canvas.apply(outcome, ids: ids, to: &$0) }
+            let next = outcome.finish.map { _ in UID.make() }
+            _ = try save { Canvas.apply(outcome, ids: ids, next: next, to: &$0) }
         }
         Canvas.finish(outcome)
         return outcome

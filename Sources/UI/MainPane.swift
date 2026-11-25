@@ -12,21 +12,26 @@ struct MainPane: View {
             if model.place == .timers {
                 TimersPage(model: model)
             } else {
-                // Over what's under it: its slash menu hangs down over the list.
-                QuickAdd(model: model).zIndex(1)
+                // Over what's under it: its slash menu hangs down over the list. Not on done: what's
+                // added there wouldn't be in it.
+                if model.place != .logbook { QuickAdd(model: model).zIndex(1) }
                 if let trouble = model.store.trouble { Notice(text: trouble, tint: Theme.late) }
                 if let note = model.calendar.note { Notice(text: note, tint: Theme.secondary) { model.calendar.note = nil } }
                 if let said = model.mail.said { Notice(text: said, tint: Theme.secondary) { model.mail.said = nil } }
                 if let said = model.canvas.said { Notice(text: said, tint: Theme.secondary) { model.canvas.said = nil } }
                 if model.showAutosort { AutosortPanel(model: model) }
-                TaskListView(model: model)
+                if model.onBoard {
+                    KanbanBoard(model: model).transition(.opacity)
+                } else {
+                    TaskListView(model: model).transition(.opacity)
+                }
             }
 
         }
         .background(Theme.paper)
         .overlay(alignment: .topTrailing) {
             if let banner = model.banner {
-                ActionNote(text: banner)
+                ActionNote(text: banner, undo: model.bannerUndo == nil ? nil : { model.undoFromBanner() })
                     .padding(.top, 80)
                     .padding(.trailing, 24)
                     .transition(.opacity.combined(with: .move(edge: .top)))
@@ -40,11 +45,16 @@ struct MainPane: View {
 /// The last thing done, in a few words, for a moment (top right, under the title).
 struct ActionNote: View {
     let text: String
+    /// "undo", by what was just done (a delete), while it can be.
+    var undo: (() -> Void)?
     var body: some View {
-        Text(text)
-            .font(Theme.font(13.5))
-            .foregroundStyle(Theme.secondary)
-            .lineLimit(2)
+        HStack(spacing: 10) {
+            Text(text)
+                .font(Theme.font(13.5))
+                .foregroundStyle(Theme.secondary)
+                .lineLimit(2)
+            if let undo { Quiet(label: "undo", tint: Theme.ink, action: undo) }
+        }
             .padding(.horizontal, 11)
             .padding(.vertical, 5)
             .background(Capsule().fill(Theme.field))
@@ -124,6 +134,11 @@ struct Header: View {
             }
             if model.place != .timers {
                 FilterField(model: model)
+                // A list, or a board of its headings side by side.
+                Quiet(label: "", symbol: ViewMode.kanban.symbol, size: 15, tint: model.onBoard ? Theme.ink : Theme.secondary) {
+                    model.toggleBoard()
+                }
+                .help(model.onBoard ? "back to a list (⌥⌘K)" : "kanban (⌥⌘K)")
                 ViewMenu(model: model)
             }
             Quiet(label: "", symbol: "calendar", size: 15, tint: model.showCalendar ? Theme.ink : Theme.secondary) {
@@ -176,6 +191,9 @@ struct ViewMenu: View {
     var body: some View {
         let place = model.place
         Menu {
+            Picker("view", selection: Binding(get: { model.viewMode(place) }, set: { model.setView($0, for: place) })) {
+                ForEach(ViewMode.allCases) { Text($0.name).tag($0) }
+            }
             Picker("sort", selection: Binding(get: { model.sortMode(place) }, set: { model.setSort($0, for: place) })) {
                 ForEach(SortMode.allCases) { Text($0.name).tag($0) }
             }
@@ -189,10 +207,10 @@ struct ViewMenu: View {
                 Button("look over autosort's guesses…") { model.showAutosort = true }
             }
             if case .list(let id) = place {
-                Button("new project") { model.newProject(in: id) }
+                Button("new sublist") { model.newProject(in: id) }
                 Button("rename list") { model.renaming = "list:" + id }
             }
-            if place == .inbox { Button("new project") { model.newProject(in: ListModel.inbox) } }
+            if place == .inbox { Button("new sublist") { model.newProject(in: ListModel.inbox) } }
             if !model.filter.isEmpty { Button("save this filter as a list") { model.saveFilter() } }
         } label: {
             Image(systemName: "line.3.horizontal.decrease.circle").font(.system(size: 15)).foregroundStyle(Theme.secondary)
@@ -201,7 +219,7 @@ struct ViewMenu: View {
         .menuIndicator(.hidden)
         .tint(Theme.secondary)
         .fixedSize()
-        .help("sort, group, show done")
+        .help("view, sort, group, show done")
     }
 }
 
@@ -387,7 +405,7 @@ struct TaskListView: View {
                         if model.place == .upcoming, let day = group.day, model.calendar.showEvents {
                             EventsStrip(events: model.calendar.events(on: day), now: now, compact: true)
                         }
-                        ForEach(group.tasks) { task in
+                        ForEach(model.isFolded(group) ? [] : group.tasks) { task in
                             TaskRow(model: model, task: task, group: group, now: now).id(task.id)
                                 .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity),
                                                         removal: .opacity.combined(with: .scale(scale: 0.97, anchor: .leading))))
@@ -395,7 +413,7 @@ struct TaskListView: View {
                     }
                     if groups.allSatisfy({ $0.tasks.isEmpty }), !groups.contains(where: \.big) { EmptyPlace(model: model) }
                     if let list = listShown {
-                        Quiet(label: "new project", symbol: "folder.badge.plus", size: 13.5) { model.newProject(in: list) }
+                        Quiet(label: "new sublist", symbol: "folder.badge.plus", size: 13.5) { model.newProject(in: list) }
                             .padding(.horizontal, 12)
                             .padding(.top, 24)
                     }
@@ -423,11 +441,13 @@ struct TaskListView: View {
     }
 }
 
-/// A heading over a run of tasks (a list, a project, a day). Tasks dropped on it go to its end.
-/// A list's or a project's heading drags to reorder them, and a double-click renames it.
+/// A heading over a run of tasks (a list, a project, a day). Tasks dropped on it go to its end
+/// (under a day's, they take that day). A list's or a project's heading drags to reorder them, and
+/// a double-click renames it. On a board, it's a column's head: smaller, the same otherwise.
 struct GroupHeading: View {
     @ObservedObject var model: AppModel
     let group: TaskGroup
+    var column = false
     @Local private var targeted = false
     @Local private var renaming = false
     @Local private var hovering = false
@@ -435,8 +455,13 @@ struct GroupHeading: View {
     /// The list it heads, when it's a list's heading (in all, grouped by list).
     private var headsList: String? { group.id.hasPrefix("list:") ? group.listId : nil }
 
-    /// A click on the line adds a task under it (a list's, a project's, a section's).
-    private var adds: Bool { group.listId != nil }
+    /// A day's heading (or "no date"): tasks dropped on it take that day.
+    private var dated: Bool { group.day != nil || group.id == "day:~none" }
+
+    /// A click on the line adds a task under it (a list's, a project's, a day's).
+    private var adds: Bool { model.place != .logbook && (group.listId != nil || group.day != nil) }
+
+    private var big: Bool { group.big && !column }
 
     /// Its name can be changed: a project's, or a list's that isn't one of toyl's own.
     private var renamable: Bool { group.big || headsList.flatMap({ model.snap.list($0) })?.isSpecial == false }
@@ -449,13 +474,20 @@ struct GroupHeading: View {
     var body: some View {
         let renamingNow = renamingNow
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            if group.big { Image(systemName: "folder").font(.system(size: 14)).foregroundStyle(Theme.accent) }
+            if model.isFolded(group) {
+                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.faint)
+                    .transition(.opacity)
+            }
+            if big { Image(systemName: "folder").font(.system(size: 14)).foregroundStyle(Theme.accent) }
             Text(group.title.map(model.display) ?? "")
-                .font(Theme.font(group.big ? 21 : 15, bold: true))
+                .font(Theme.font(big ? 21 : column ? 15.5 : 15, bold: true))
+                .lineLimit(column ? 1 : nil)
                 .foregroundStyle(Theme.ink)
-                // A double-click on the name changes it; a single one adds, as anywhere on the line.
-                .gesture(TapGesture(count: 2).onEnded { renaming = true }.exclusively(before: TapGesture().onEnded { add() }),
-                         isEnabled: renamable && !renamingNow)
+                // A click on the name folds its tasks away (or back); a double-click changes it.
+                // Anywhere else on the line adds a task.
+                .gesture(TapGesture(count: 2).onEnded { if renamable { renaming = true } }
+                            .exclusively(before: TapGesture().onEnded { model.fold(group) }),
+                         isEnabled: !renamingNow)
                 .changedInPlace(renamingNow) { renameField }
             if let subtitle = group.subtitle {
                 Text(subtitle).font(Theme.meta).foregroundStyle(Theme.secondary).opacity(renamingNow ? 0 : 1)
@@ -467,11 +499,13 @@ struct GroupHeading: View {
             }
             Spacer()
             if group.isLate, !group.tasks.isEmpty { LateMenu(model: model, ids: group.tasks.map(\.id)) }
-            Text("\(group.tasks.count)").font(Theme.font(12.5)).foregroundStyle(Theme.faint).opacity(group.tasks.isEmpty ? 0 : 1)
+            // What's still to do (all of them under "done", and in done).
+            let count = group.id == "done" || model.place == .logbook ? group.tasks.count : group.tasks.filter { !$0.done }.count
+            Text("\(count)").font(Theme.font(12.5)).foregroundStyle(Theme.faint).opacity(count == 0 ? 0 : 1)
         }
         .padding(.horizontal, 12)
-        .padding(.top, group.big ? 30 : 20)
-        .padding(.bottom, group.big ? 8 : 6)
+        .padding(.top, column ? 4 : big ? 30 : 20)
+        .padding(.bottom, big ? 8 : 6)
         .overlay(alignment: .bottom) {
             Rectangle().fill(targeted ? Theme.accent : hovering && adds ? Theme.faint.opacity(0.6) : Theme.rule)
                 .frame(height: targeted ? 2 : 1).padding(.horizontal, 10)
@@ -481,18 +515,26 @@ struct GroupHeading: View {
         .onTapGesture { if !renamingNow { add() } }
         .help(adds ? "click to add a task here" : "")
         .modifier(HeadingDrag(model: model, payload: payload, title: group.title.map(model.display) ?? ""))
-        .columnDrop(model, lit: $targeted, inset: 10, accepts: accepts, reorders: { payload != nil && Drag.kind($0) == Drag.kind(payload) }) { items, spot in
+        .columnDrop(model, lit: $targeted, inset: 10, sideways: column, accepts: accepts,
+                    reorders: { payload != nil && Drag.kind($0) == Drag.kind(payload) }) { items, spot in
             if spot == .into {
-                guard let list = group.listId else { return false }
-                return model.drop(items, list: list, section: group.sectionId, before: nil, project: group.big ? .some(group.projectId) : nil)
+                guard let list = group.listId else {
+                    // A day's heading: the tasks take that day.
+                    let ids = items.filter { $0.hasPrefix("toyl:") }.flatMap { $0.dropFirst(5).split(separator: ",").map(String.init) }
+                    guard dated, !ids.isEmpty else { return false }
+                    model.reorder(ids, in: group, before: nil, byHand: false)
+                    return true
+                }
+                // A sublist's heading (or the no-sublist column's): in that one.
+                return model.drop(items, list: list, section: group.sectionId, before: nil, project: group.bySublist ? .some(group.projectId) : nil)
             }
             return reorder(items, spot)
         }
         .contextMenu {
             if adds { Button("new task here") { withAnimation(.snappy(duration: 0.2)) { model.addingTo = group.id } } }
             if let project = group.projectId, let list = group.listId {
-                Button("rename project") { renaming = true }
-                Button("delete project (its tasks stay in the list)") { model.deleteProject(project, in: list) }
+                Button("rename sublist") { renaming = true }
+                Button("delete sublist (its tasks stay in the list)") { model.deleteProject(project, in: list) }
             } else if let list = headsList, model.snap.list(list)?.isSpecial == false {
                 Button("rename list") { renaming = true }
             }
@@ -507,12 +549,12 @@ struct GroupHeading: View {
 
     @ViewBuilder private var renameField: some View {
         if let project = group.projectId, let list = group.listId {
-            RenameField(name: group.title ?? "", font: Theme.nsFont(21, bold: true)) { name in model.renameProject(project, in: list, to: name) } done: {
+            RenameField(name: group.title ?? "", font: Theme.nsFont(column ? 15.5 : 21, bold: true)) { name in model.renameProject(project, in: list, to: name) } done: {
                 renaming = false
                 if model.renaming == "project:" + project { model.renaming = nil }
             }
         } else if let list = headsList, let name = model.snap.list(list)?.name {
-            RenameField(name: name, font: Theme.nsFont(15, bold: true)) { model.renameList(list, to: $0) } done: { renaming = false }
+            RenameField(name: name, font: Theme.nsFont(column ? 15.5 : 15, bold: true)) { model.renameList(list, to: $0) } done: { renaming = false }
         }
     }
 
@@ -530,6 +572,7 @@ struct GroupHeading: View {
             if kind == "project" { return Drag.pair(dragging)?.0 == group.listId }
             return true
         }
+        if dated, group.listId == nil { return kind == "tasks" }
         return group.listId != nil && (kind == "tasks" || kind == "text")
     }
 

@@ -78,6 +78,7 @@ enum Ops {
         if t.hasSlipped(at: now) { out["slipped"] = true }
         if !t.tags.isEmpty { out["tags"] = t.tags }
         if t.pinned { out["pinned"] = true }
+        if let color = t.color { out["color"] = color }
         if t.someday { out["someday"] = true }
         if let repeats = t.repeats { out["repeat"] = repeats.rawValue }
         if let duration = t.duration { out["duration_minutes"] = duration }

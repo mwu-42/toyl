@@ -41,17 +41,16 @@ struct TaskDetail: View {
     let task: TaskModel
     @Local private var title = ""
     @Local private var notes = ""
-    @Local private var due = ""
     @Local private var newTag = ""
     @Local private var newItem = ""
     @Local private var timerText = ""
     /// Notes with links read as words and cards; this is on while they're being changed.
     @Local private var editingNotes = false
     @FocusState private var notesFocused: Bool
-    /// The title or the day being typed in: a change from elsewhere doesn't overwrite it.
+    /// The title being typed in: a change from elsewhere doesn't overwrite it.
     @Local private var typingTitle = false
     @Local private var slash = SlashPick(editing: true)
-    @Local private var typingDue = false
+    @Local private var picking = false
 
     /// One tap each.
     private var timerLengths: [Int] { TimerEngine.presets }
@@ -66,10 +65,11 @@ struct TaskDetail: View {
         let now = model.clock
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                // As TickTick has it: the check, when it's due (a click picks the day), and the pin,
+                // along the top; then the title, its notes and its subtasks; the rest below.
+                topBar(now: now)
+                    .padding(.top, 30)
                 HStack(alignment: .top, spacing: 10) {
-                    CheckCircle(done: model.isDone(task), size: 20)
-                        .padding(.top, 3)
-                        .onTapGesture { model.complete([task.id]) }
                     PlainField(text: $title, placeholder: "title", font: Theme.nsFont(21, bold: true), name: "detail-title",
                                onSubmit: { if !slash.take(in: &title) { commitTitle(); model.leaveTyping() } },
                                onEscape: { if !slash.close(title) { title = task.title; model.leaveTyping() } },
@@ -78,8 +78,10 @@ struct TaskDetail: View {
                                onDown: { slash.move(1, in: title) },
                                onBegin: { typingTitle = true },
                                onEnd: { typingTitle = false; commitTitle() },
-                               marks: typingTitle ? Quick.edit(title, weekStart: model.snap.weekStart).marks : [])
-                        .frame(height: 26)
+                               marks: typingTitle ? Quick.edit(title, weekStart: model.snap.weekStart).marks : [],
+                               wraps: true)
+                        // A long title wraps onto more lines, rather than being cut off.
+                        .fixedSize(horizontal: false, vertical: true)
                         // "/": days and what goes on a task, in a menu under it.
                         .overlay(alignment: .topLeading) {
                             if typingTitle, let menu = slash.menu(title) {
@@ -95,16 +97,16 @@ struct TaskDetail: View {
                         .onChange(of: title) { _, now in slash.typed(now) }
                         .onAppear { slash.weekStart = model.snap.weekStart }
                 }
-                .padding(.top, 34)
-                when(now: now)
-                Hairline()
-                place
-                if let list = model.snap.list(task.listId) { projectRow(list) }
-                if let email = task.email { emailRow(email) }
-                tags
-                Hairline()
-                sublist
                 notesEditor
+                sublist
+                Hairline()
+                VStack(alignment: .leading, spacing: 9) {
+                    place
+                    if let list = model.snap.list(task.listId) { projectRow(list) }
+                    tags
+                    colorRow
+                    if let email = task.email { emailRow(email) }
+                }
                 Hairline()
                 // Its countdown ticks here alone, not the whole description.
                 TimelineView(.periodic(from: .now, by: model.timers.timer(for: task.id)?.isRunning == true ? 1 : 60)) { context in
@@ -122,20 +124,18 @@ struct TaskDetail: View {
         .onChange(of: task) { _, _ in refill() }
         .onChange(of: notesFocused) { _, focused in if !focused { commitNotes(); editingNotes = false } }
         // Another task picked while this one's being typed in: what was typed is kept.
-        .onDisappear { commitTitle(); commitDue(); commitNotes() }
+        .onDisappear { commitTitle(); commitNotes() }
     }
 
     private func fill() {
         title = task.title
         notes = task.notes
-        due = dueText
     }
 
     /// What's changed elsewhere (the command line, an agent, Oyl), shown unless it's being typed in.
     private func refill() {
         if !typingTitle { title = task.title }
         if !notesFocused { notes = task.notes }
-        if !typingDue { due = dueText }
     }
 
     private var dueText: String {
@@ -145,32 +145,56 @@ struct TaskDetail: View {
 
     // MARK: when
 
-    @ViewBuilder private func when(now: Date) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            DetailRow(label: "due", icon: "calendar") {
-                PlainField(text: $due, placeholder: "when", font: Theme.nsFont(15),
-                           onSubmit: { commitDue(); model.leaveTyping() },
-                           onEscape: { due = dueText; model.leaveTyping() },
-                           onBegin: { typingDue = true },
-                           onEnd: { typingDue = false; commitDue() })
-                    .frame(height: 19)
-            }
-            if let day = task.due {
-                Text(Format.longDay(day) + (task.time.map { ", " + Format.time($0) } ?? "") + (task.isLate(at: now) ? " · late" : ""))
-                    .font(Theme.font(12.5)).foregroundStyle(Theme.faint)
-                    .padding(.leading, 88)
-            }
-            DetailRow(label: "repeats", icon: "arrow.2.squarepath") {
-                Menu {
-                    Button("never") { setRepeat(nil) }
-                    ForEach(TodRepeat.allCases, id: \.self) { rule in Button(rule.phrase) { setRepeat(rule) } }
-                } label: {
-                    MenuLabel(text: task.repeats?.phrase ?? "never", faint: task.repeats == nil)
+    /// The check, the day it's due (and its time and repeat; a click opens the picker), and the pin.
+    private func topBar(now: Date) -> some View {
+        let late = task.isLate(at: now)
+        return HStack(spacing: 12) {
+            CheckCircle(done: model.isDone(task), size: 20, ring: model.ring(task))
+                .onTapGesture { model.complete([task.id]) }
+                .help(task.done ? "uncheck" : "check off")
+            Button { picking.toggle() } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: task.repeats == nil ? "calendar" : "arrow.2.squarepath").font(.system(size: 12))
+                    Text(dueText.isEmpty ? task.repeats?.phrase ?? "date" : dueText + (task.repeats.map { " · " + $0.phrase } ?? ""))
+                        .font(Theme.font(15))
+                        .lineLimit(1)
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
+                .foregroundStyle(dueText.isEmpty && task.repeats == nil ? Theme.faint : late ? Theme.late.opacity(0.8) : Theme.ink)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(picking ? Theme.selectionFocused : Theme.field))
+                .contentShape(Capsule())
             }
+            .buttonStyle(.plain)
+            .help(task.due.map { Format.longDay($0) + (task.time.map { ", " + Format.time($0) } ?? "") + (late ? " · late" : "") } ?? "pick a day")
+            .popover(isPresented: $picking, arrowEdge: .bottom) { DuePicker(model: model, task: task) { picking = false } }
+            Spacer()
+            Quiet(label: "", symbol: task.pinned ? "pin.fill" : "pin", size: 15, tint: task.pinned ? Theme.accent : Theme.faint) {
+                model.togglePin([task.id])
+            }
+            .help(task.pinned ? "unpin" : "pin")
+        }
+    }
+
+    // MARK: color
+
+    /// Its check circle's color: its list's (in three shades) or another.
+    private var colorRow: some View {
+        DetailRow(label: "color", icon: "circle") {
+            // They wrap, so the description fits however narrow it's made.
+            Flow(spacing: 4) {
+                ForEach(model.colorChoices(task), id: \.self) { hex in
+                    Circle().fill(Theme.color(hex: hex)).frame(width: 12, height: 12)
+                        .padding(2.5)
+                        .overlay(Circle().strokeBorder(Theme.ink.opacity(task.color == hex ? 0.6 : 0), lineWidth: 1.2))
+                        .contentShape(Circle())
+                        .onTapGesture { model.setColor(task.color == hex ? nil : hex, task: task.id) }
+                }
+                if task.color != nil {
+                    Quiet(label: "list's", size: 12.5) { model.setColor(nil, task: task.id) }
+                }
+            }
+            .alignmentGuide(.firstTextBaseline) { _ in 13 }
         }
     }
 
@@ -189,28 +213,25 @@ struct TaskDetail: View {
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
-                .fixedSize()
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
     /// Its project, in its list: one to pick, none, or a new one.
     private func projectRow(_ list: ListModel) -> some View {
-        DetailRow(label: "project", icon: "folder") {
+        DetailRow(label: "sublist", icon: "folder") {
             Menu {
                 Button("none") { model.setProject(nil, list: list.id, for: [task.id]) }
                 ForEach(list.projects) { project in Button(model.display(project.name)) { model.setProject(project.id, list: list.id, for: [task.id]) } }
                 Divider()
-                Button("new project…") {
-                    let made = model.newProject(in: list.id)
-                    model.setProject(made, list: list.id, for: [task.id])
-                }
+                Button("new sublist…") { model.newSublist(for: task.id) }
             } label: {
                 MenuLabel(text: list.project(task.project).map { model.display($0.name) } ?? "none", faint: task.project == nil)
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
-            .fixedSize()
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -282,19 +303,11 @@ struct TaskDetail: View {
     private var sublist: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack {
-                Label("sublist", systemImage: "list.bullet.indent").font(Theme.font(13.5)).foregroundStyle(Theme.faint)
+                Label("subtasks", systemImage: "list.bullet.indent").font(Theme.font(13.5)).foregroundStyle(Theme.faint)
                 Spacer()
                 if !task.subtasks.isEmpty, !task.isIdea {
-                    Quiet(label: "make it a project", symbol: "folder.badge.plus", size: 12.5) { model.makeProject(from: task.id) }
-                        .help("each item becomes a task in a project named “\(task.title)”")
-                }
-                if OnDevice.isAvailable {
-                    if model.thinking == task.id {
-                        Text("thinking…").font(Theme.meta).foregroundStyle(Theme.faint)
-                    } else {
-                        Quiet(label: "break it down", symbol: "sparkles", size: 12.5) { model.breakDown(task) }
-                            .help("apple intelligence makes a sublist, on the mac")
-                    }
+                    Quiet(label: "make it a sublist", symbol: "folder.badge.plus", size: 12.5) { model.makeProject(from: task.id) }
+                        .help("each subtask becomes a task in a sublist named “\(task.title)”")
                 }
             }
             ForEach(task.subtasks) { item in SublistRow(model: model, task: task, item: item) }
@@ -319,21 +332,25 @@ struct TaskDetail: View {
     /// link; otherwise a plain box to type in.
     private var notesEditor: some View {
         VStack(alignment: .leading, spacing: 5) {
-            HStack {
-                Label("notes", systemImage: "text.alignleft").font(Theme.font(13.5)).foregroundStyle(Theme.faint)
-                Spacer()
-                if !editingNotes, !NoteLinks.links(in: notes).isEmpty {
+            if !editingNotes, !notesFocused, !NoteLinks.links(in: notes).isEmpty {
+                HStack {
+                    Spacer()
                     Quiet(label: "edit", symbol: "pencil", size: 12.5) { startEditingNotes() }
                 }
             }
             if editingNotes || notesFocused || NoteLinks.links(in: notes).isEmpty {
+                // Plain, under the title (as TickTick's description is): no box round it.
                 TextEditor(text: $notes)
-                    .font(Theme.font(15))
+                    .font(Theme.font(15.5))
                     .scrollContentBackground(.hidden)
                     .focused($notesFocused)
-                    .frame(minHeight: 90)
-                    .padding(6)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Theme.field))
+                    .frame(minHeight: 70)
+                    .padding(.horizontal, -5)
+                    .overlay(alignment: .topLeading) {
+                        if notes.isEmpty && !notesFocused {
+                            Text("notes").font(Theme.font(15.5)).foregroundStyle(Theme.faint).allowsHitTesting(false)
+                        }
+                    }
             } else {
                 RenderedNotes(text: notes) { startEditingNotes() }
                     .transition(.opacity)
@@ -415,13 +432,9 @@ struct TaskDetail: View {
     private var footer: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 16) {
-                Quiet(label: task.pinned ? "unpin" : "pin", symbol: task.pinned ? "pin.slash" : "pin") { model.togglePin([task.id]) }
                 Quiet(label: task.someday ? "out of ideas" : "to ideas", symbol: "lightbulb") { model.toggleSomeday([task.id]) }
                 Spacer()
-                Quiet(label: "delete", symbol: "trash", tint: Theme.late) {
-                    model.selection = [task.id]
-                    model.deleteSelected()
-                }
+                Quiet(label: "delete", symbol: "trash", tint: Theme.late) { model.delete([task.id]) }
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text("added " + Format.day(Day.string(task.createdAt)) + (task.source.map { " from \($0)" } ?? ""))
@@ -455,30 +468,6 @@ struct TaskDetail: View {
         model.store.update(task.id, "notes", p)
     }
 
-    /// Read as quick add reads a day ("fri 5pm", "tomorrow", "none" to clear).
-    private func commitDue() {
-        let text = due.trimmingCharacters(in: .whitespaces)
-        guard text != dueText else { return }
-        var p = TaskPatch()
-        if text.isEmpty || ["none", "no", "-"].contains(text.lowercased()) {
-            p.due = .some(nil)
-            p.time = .some(nil)
-        } else {
-            let read = TodQuick.read(text, now: Date(), weekStart: model.snap.weekStart)
-            guard read.due != nil || read.time != nil else { due = dueText; return }
-            p.due = .some(read.due ?? task.due ?? Day.today())
-            p.time = .some(read.time)
-            p.someday = false
-        }
-        model.store.update(task.id, "reschedule", p)
-    }
-
-    private func setRepeat(_ rule: TodRepeat?) {
-        var p = TaskPatch()
-        p.repeats = .some(rule)
-        if rule != nil, task.due == nil { p.due = .some(Day.today()) }
-        model.store.update(task.id, "repeat", p)
-    }
 }
 
 /// A menu's label: what's chosen, in the theme's face, with a small chevron.
@@ -489,6 +478,7 @@ struct MenuLabel: View {
     var body: some View {
         HStack(spacing: 4) {
             Text(text).font(Theme.font(15)).foregroundStyle(faint ? Theme.faint : Theme.ink)
+                .lineLimit(1).truncationMode(.tail)
             Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .medium)).foregroundStyle(Theme.faint)
         }
     }
@@ -559,13 +549,14 @@ struct SublistRow: View {
         edit(&items[index])
         var p = TaskPatch()
         p.subtasks = items
-        model.store.update(task.id, "sublist", p)
+        model.store.update(task.id, "subtask", p)
     }
 }
 
 /// Several selected: what can be done to all of them at once.
 struct ManyDetail: View {
     @ObservedObject var model: AppModel
+    @Local private var tag = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -580,7 +571,26 @@ struct ManyDetail: View {
                 Quiet(label: "copy for an agent", symbol: "doc.on.doc") { model.copyForAgent() }
                 Quiet(label: "delete them", symbol: "trash", tint: Theme.late) { model.deleteSelected() }
             }
-            Label("right-click: move, tag", systemImage: "cursorarrow.click.2").font(Theme.meta).foregroundStyle(Theme.faint)
+            Hairline()
+            DetailRow(label: "list", icon: "list.bullet") {
+                Menu {
+                    ForEach(model.snap.sidebarOrder) { list in Button(model.display(list.displayName)) { model.move(Array(model.selection), to: list.id) } }
+                } label: {
+                    MenuLabel(text: "move to", faint: true)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            DetailRow(label: "tags", icon: "number") {
+                PlainField(text: $tag, placeholder: "tag", font: Theme.nsFont(14.5), onSubmit: {
+                    let name = tag.trimmingCharacters(in: CharacterSet(charactersIn: "# ")).replacingOccurrences(of: " ", with: "-")
+                    tag = ""
+                    guard !name.isEmpty else { return }
+                    model.store.update(Array(model.selection), "tag") { _ in var p = TaskPatch(); p.addTags = [name]; return p }
+                })
+                .frame(height: 18)
+            }
             Spacer()
         }
         .padding(.horizontal, 22)
@@ -668,29 +678,279 @@ struct FlowRow<Item: Hashable, Content: View>: View {
     }
 }
 
+/// Marks a view in a `Flow` as what goes between two others (the gray line's "·"): it's shown only
+/// with the one after it on the same line, so no line starts or ends with it.
+struct FlowSeparator: LayoutValueKey { static let defaultValue = false }
+
 struct Flow: Layout {
     var spacing: CGFloat = 6
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? 300
-        var x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0
-        for view in subviews {
-            let size = view.sizeThatFits(.unspecified)
-            if x + size.width > width, x > 0 { x = 0; y += line + spacing; line = 0 }
-            x += size.width + spacing
-            line = max(line, size.height)
-        }
-        return CGSize(width: width, height: y + line)
+        arrange(proposal.width ?? 300, subviews).size
     }
 
+
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = bounds.minX, y = bounds.minY, line: CGFloat = 0
-        for view in subviews {
-            let size = view.sizeThatFits(.unspecified)
-            if x + size.width > bounds.maxX, x > bounds.minX { x = bounds.minX; y += line + spacing; line = 0 }
-            view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+        let laid = arrange(bounds.width, subviews)
+        for index in subviews.indices {
+            // A separator left out goes far off, unseen.
+            let at = laid.spots[index].map { CGPoint(x: bounds.minX + $0.x, y: bounds.minY + $0.y) } ?? CGPoint(x: bounds.minX - 100_000, y: bounds.minY)
+            subviews[index].place(at: at, proposal: ProposedViewSize(laid.sizes[index]))
+        }
+    }
+
+    /// One's size: as it likes, but never wider than the line (a long one is cut short).
+    private func size(_ view: LayoutSubview, within width: CGFloat) -> CGSize {
+        let natural = view.sizeThatFits(.unspecified)
+        guard natural.width > width, width > 0 else { return natural }
+        return view.sizeThatFits(ProposedViewSize(width: width, height: natural.height))
+    }
+
+    /// Where each goes (nil for a separator left out), its size, and the room it all takes.
+    private func arrange(_ width: CGFloat, _ subviews: Subviews) -> (spots: [CGPoint?], sizes: [CGSize], size: CGSize) {
+        var spots = [CGPoint?](repeating: nil, count: subviews.count)
+        let sizes = subviews.map { size($0, within: width) }
+        var x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0
+        for index in subviews.indices {
+            let size = sizes[index]
+            if subviews[index][FlowSeparator.self] {
+                // Shown only if it and what follows it fit on this line.
+                guard index + 1 < subviews.count, x > 0 else { continue }
+                let next = sizes[index + 1]
+                if x + size.width + next.width > width {
+                    x = 0; y += line + spacing; line = 0
+                    continue
+                }
+            } else if x + size.width > width, x > 0 {
+                x = 0; y += line + spacing; line = 0
+            }
+            spots[index] = CGPoint(x: x, y: y)
             x += size.width + spacing
             line = max(line, size.height)
         }
+        return (spots, sizes, CGSize(width: width, height: y + line))
+    }
+}
+
+/// When a task's due, picked as TickTick picks it: today, tomorrow, next week or next month in a
+/// click; or a day typed as quick add reads one ("fri 5pm", "in 3d", "eow"); or a day in the month;
+/// a time; a repeat. "clear" takes the day off. A day picked puts it away (`done`); moving through
+/// the months saves nothing.
+struct DuePicker: View {
+    @ObservedObject var model: AppModel
+    let task: TaskModel
+    var done: () -> Void = {}
+    @Local private var typed = ""
+    @Local private var timeText: String
+
+    init(model: AppModel, task: TaskModel, done: @escaping () -> Void = {}) {
+        self.model = model
+        self.task = task
+        self.done = done
+        _timeText = Local(initialValue: task.time.map(Format.time) ?? "")
+    }
+
+    /// A day as quick add reads it, so "next week" here is quick add's next week.
+    private func read(_ words: String) -> (due: String?, time: String?, repeats: TodRepeat?) {
+        let q = Quick.parse("x " + words, lists: [], weekStart: model.snap.weekStart)
+        return (q.due ?? q.target, q.time, q.repeats)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 0) {
+                quick("today", "sun.max", Day.today())
+                quick("tomorrow", "sunrise", Day.adding(1, to: Day.today()))
+                quick("next week", "calendar.badge.plus", read("next week").due)
+                quick("next month", "moon", read("next month").due)
+            }
+            HStack(spacing: 6) {
+                Image(systemName: "keyboard").font(.system(size: 10.5)).foregroundStyle(Theme.faint)
+                PlainField(text: $typed, placeholder: "when", font: Theme.nsFont(14.5), onSubmit: takeTyped, onEnd: takeTyped)
+                    .frame(height: 18)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(RoundedRectangle(cornerRadius: 6).fill(Theme.field))
+            MonthGrid(picked: task.due, weekStart: model.snap.weekStart) { day in
+                var p = TaskPatch()
+                p.due = .some(day)
+                p.target = .some(nil)
+                p.someday = false
+                model.store.update(task.id, "reschedule", p)
+                done()
+            }
+            HStack(spacing: 6) {
+                Image(systemName: "clock").font(.system(size: 11)).foregroundStyle(Theme.faint).frame(width: 14)
+                PlainField(text: $timeText, placeholder: "time", font: Theme.nsFont(14.5), onSubmit: takeTime, onEnd: takeTime)
+                    .frame(height: 18)
+                if task.time != nil {
+                    Quiet(label: "", symbol: "xmark", size: 11) {
+                        timeText = ""
+                        takeTime()
+                    }
+                    .help("no time")
+                }
+            }
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.2.squarepath").font(.system(size: 11)).foregroundStyle(Theme.faint).frame(width: 14)
+                Menu {
+                    Button("never") { repeats(nil) }
+                    ForEach(TodRepeat.allCases, id: \.self) { rule in Button(rule.phrase) { repeats(rule) } }
+                } label: {
+                    MenuLabel(text: task.repeats?.phrase ?? "no repeat", faint: task.repeats == nil)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                Spacer()
+                if task.due != nil {
+                    Quiet(label: "clear", size: 13) {
+                        var p = TaskPatch()
+                        p.due = .some(nil)
+                        p.time = .some(nil)
+                        model.store.update(task.id, "no date", p)
+                        done()
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .frame(width: 260)
+    }
+
+    /// A day in one click, with its icon and its name under it.
+    private func quick(_ name: String, _ symbol: String, _ due: String?) -> some View {
+        Button {
+            guard let due else { return }
+            var p = TaskPatch()
+            p.due = .some(due)
+            p.target = .some(nil)
+            p.someday = false
+            model.store.update(task.id, "reschedule", p)
+            done()
+        } label: {
+            VStack(spacing: 3) {
+                Image(systemName: symbol).font(.system(size: 15))
+                Text(name).font(Theme.font(11.5))
+            }
+            .foregroundStyle(due != nil && task.due == due ? Theme.accent : Theme.secondary)
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(due.map { Format.longDay($0) } ?? name)
+    }
+
+    /// A day typed as quick add reads one; "none" takes it off. A time it doesn't say stays as it was.
+    private func takeTyped() {
+        let text = typed.trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty else { return }
+        var p = TaskPatch()
+        if ["none", "no", "-"].contains(text.lowercased()) {
+            p.due = .some(nil)
+            p.time = .some(nil)
+        } else if let time = Ops.time(text) ?? nil, TodQuick.read(text, now: Date(), weekStart: model.snap.weekStart).due == nil {
+            // A time alone ("5pm"): the day it's due stays (today, if it has none).
+            p.time = .some(time)
+            if task.due == nil { p.due = .some(Day.today()) }
+            p.someday = false
+        } else {
+            let said = read(text)
+            guard said.due != nil || said.time != nil || said.repeats != nil else { return }
+            p.due = .some(said.due ?? task.due ?? Day.today())
+            p.target = .some(nil)
+            if let time = said.time { p.time = .some(time) }
+            if let rule = said.repeats { p.repeats = .some(rule) }
+            p.someday = false
+        }
+        typed = ""
+        model.store.update(task.id, "reschedule", p)
+        done()
+    }
+
+    /// The time typed ("5pm", "17:30"); nothing typed, no time. A time with no day is today's.
+    private func takeTime() {
+        guard let time = Ops.time(timeText) else { timeText = task.time.map(Format.time) ?? ""; return }
+        guard time != task.time else { return }
+        var p = TaskPatch()
+        p.time = .some(time)
+        if time != nil, task.due == nil { p.due = .some(Day.today()) }
+        if time != nil { p.someday = false }
+        model.store.update(task.id, "time", p)
+        timeText = time.map(Format.time) ?? ""
+    }
+
+    private func repeats(_ rule: TodRepeat?) {
+        var p = TaskPatch()
+        p.repeats = .some(rule)
+        if rule != nil {
+            if task.due == nil { p.due = .some(Day.today()) }
+            p.someday = false
+        }
+        model.store.update(task.id, "repeat", p)
+    }
+}
+
+/// A month to click a day in, in toyl's face and lower case: the month with ‹ ›, its days in whole
+/// weeks (starting as the list's week does), today in gold, the day picked filled.
+struct MonthGrid: View {
+    let picked: String?
+    let weekStart: Int
+    let pick: (String) -> Void
+    @Local private var shown: String
+
+    init(picked: String?, weekStart: Int, pick: @escaping (String) -> Void) {
+        self.picked = picked
+        self.weekStart = weekStart
+        self.pick = pick
+        _shown = Local(initialValue: picked ?? Day.today())
+    }
+
+    var body: some View {
+        let days = CalendarDays.month(of: shown, start: weekStart)
+        let today = Day.today()
+        VStack(spacing: 4) {
+            HStack {
+                Text(title).font(Theme.font(14, bold: true))
+                Spacer()
+                Quiet(label: "", symbol: "chevron.left", size: 12) { step(-1) }.help("the month before")
+                Quiet(label: "", symbol: "chevron.right", size: 12) { step(1) }.help("the month after")
+            }
+            .padding(.bottom, 2)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 1) {
+                ForEach(0..<7, id: \.self) { index in
+                    Text(letters[(index + weekStart) % 7]).font(Theme.font(11.5)).foregroundStyle(Theme.faint)
+                }
+                ForEach(days, id: \.self) { day in
+                    let inMonth = CalendarDays.isSameMonth(day, shown)
+                    Button { pick(day) } label: {
+                        Text(String(Int(day.suffix(2)) ?? 0))
+                            .font(Theme.font(13.5, bold: day == picked))
+                            .foregroundStyle(day == picked ? Color.white : day == today ? Theme.accent : inMonth ? Theme.ink : Theme.faint)
+                            .frame(width: 26, height: 24)
+                            .background(Circle().fill(day == picked ? Theme.accent : Color.clear).frame(width: 24, height: 24))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(Format.longDay(day))
+                }
+            }
+        }
+    }
+
+    private let letters = ["s", "m", "t", "w", "t", "f", "s"]
+
+    private var title: String {
+        guard let date = Day.date(shown) else { return "" }
+        let formatter = DateFormatter()
+        formatter.setLocalizedDateFormatFromTemplate(shown.prefix(4) == Day.today().prefix(4) ? "MMMM" : "MMMMy")
+        return formatter.string(from: date).lowercased()
+    }
+
+    private func step(_ months: Int) {
+        guard let date = Day.date(String(shown.prefix(7)) + "-01"),
+              let moved = Day.calendar.date(byAdding: .month, value: months, to: date) else { return }
+        shown = Day.string(moved)
     }
 }

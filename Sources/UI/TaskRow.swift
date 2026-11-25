@@ -17,19 +17,22 @@ struct TaskRow: View {
         let timer = model.timers.timer(for: task.id)
         let done = model.isDone(task)
         HStack(alignment: .top, spacing: 11) {
-            CheckCircle(done: done)
+            CheckCircle(done: done, ring: model.ring(task))
                 .padding(.top, 2)
                 .onTapGesture { model.complete([task.id]) }
                 .help(task.done ? "uncheck" : "check off")
             VStack(alignment: .leading, spacing: 2) {
-                Text(model.display(task.title))
+                // While it's changed, the words held under the field are what's being typed, so
+                // the row grows a line as the field wraps onto one.
+                RowTitle(id: task.id, title: model.display(task.title))
                     .font(Theme.body)
                     .foregroundStyle(done ? Theme.secondary : Theme.ink)
                     .strikethrough(done, color: Theme.faint)
                     .fixedSize(horizontal: false, vertical: true)
                     .animation(.easeOut(duration: 0.2), value: done)
                     .changedInPlace(editing) { TitleEditor(model: model, task: task) }
-                if let meta = metaLine { meta.font(Theme.meta).lineLimit(1) }
+                let pieces = metaPieces
+                if !pieces.isEmpty { MetaLine(model: model, task: task, pieces: pieces) }
                 if !task.subtasks.isEmpty || (model.addingSublist == task.id && !done) {
                     Sublist(model: model, task: task, adding: model.addingSublist == task.id && !done)
                         .padding(.top, 3)
@@ -58,8 +61,7 @@ struct TaskRow: View {
         }
         // Tasks (or text) go above or below it, by the half the pointer's in; an event from the
         // calendar ties it to that event; a sublist item joins its sublist.
-        .columnDrop(model, lit: $targeted, accepts: { ["tasks", "text", "event", "sub"].contains(Drag.kind($0)) },
-                    reorders: { ["tasks", "text"].contains(Drag.kind($0)) }) { items, spot in
+        .columnDrop(model, lit: $targeted, accepts: takes, reorders: { ["tasks", "text"].contains(Drag.kind($0)) }) { items, spot in
             dropped(items, spot)
         }
     }
@@ -82,7 +84,23 @@ struct TaskRow: View {
                 model.reorder(tasks, in: group, before: before)
                 return true
             }
-            return model.drop(items, list: group.listId ?? task.listId, section: group.sectionId ?? task.sectionId, before: before)
+            // Text: a task where the line showed, in this run's sublist and day.
+            return model.drop(items, list: group.listId ?? task.listId, section: group.sectionId ?? task.sectionId, before: before,
+                              project: group.bySublist ? .some(group.projectId) : nil, day: group.day)
+        }
+    }
+
+    /// What it takes: an event, a sublist item, text; tasks where they can go (a list's or a day's run,
+    /// or ones already in this run, moved within it). Not under "done", nor in done.
+    private func takes(_ dragging: String) -> Bool {
+        switch Drag.kind(dragging) {
+        case "event", "sub", "text": return true
+        case "tasks":
+            guard model.place != .logbook, group.id != "done" else { return false }
+            if group.listId != nil || group.day != nil || group.id == "day:~none" { return true }
+            let ids = dragging.dropFirst(5).split(separator: ",").map(String.init)
+            return !ids.isEmpty && ids.allSatisfy { id in group.tasks.contains { $0.id == id } }
+        default: return false
         }
     }
 
@@ -106,49 +124,47 @@ struct TaskRow: View {
         model.editing = task.id
     }
 
-    /// What's known about it, in a line: when, its aim, how it repeats, how long it takes, the
-    /// list it's in (where that's not obvious), its tags, its notes. (Its sublist shows under it.)
-    private var metaLine: Text? {
-        var parts: [Text] = []
+    /// What's known about it, in a line: when, how it repeats, its sublist, the list it's in (where
+    /// that's not obvious), its tags, its notes. A click on the day, the repeat, the sublist or the
+    /// list changes that one thing. (Its subtasks show under it.)
+    private var metaPieces: [MetaPiece] {
+        var parts: [MetaPiece] = []
         let today = Day.today(now)
+        if model.isInProgress(task), group.sectionId != task.sectionId, model.place != .inProgress {
+            parts.append(MetaPiece(Text(Image(systemName: "circle.lefthalf.filled")).foregroundColor(Theme.accent) + Text(" in progress").foregroundColor(Theme.accent)))
+        }
         if let when = Format.due(task, now: now) {
             let late = task.isLate(at: now)
             // Late is said quietly: a soft red on the date, nothing more.
             let color = late ? Theme.late.opacity(0.75) : (task.due == today ? Theme.ink : Theme.secondary)
-            parts.append(Text(when).foregroundColor(color))
-        }
-        if model.isInProgress(task), group.sectionId != task.sectionId, model.place != .inProgress {
-            parts.insert(Text(Image(systemName: "circle.lefthalf.filled")).foregroundColor(Theme.accent) + Text(" in progress").foregroundColor(Theme.accent), at: 0)
+            parts.append(MetaPiece(Text(when).foregroundColor(color), .due))
         }
         if let project = model.snap.list(task.listId)?.project(task.project), group.projectId != project.id {
-            parts.append(Text(Image(systemName: "folder")) + Text(" " + model.display(project.name)))
+            parts.append(MetaPiece(Text(Image(systemName: "folder")) + Text(" " + model.display(project.name)), .sublist))
         }
-        if task.isFromEmail { parts.append(Text(Image(systemName: "envelope")) + Text(" email")) }
-        if let repeats = task.repeats { parts.append(Text(Image(systemName: "arrow.2.squarepath")) + Text(" " + repeats.phrase)) }
-        if task.spent >= 60 { parts.append(Text(Image(systemName: "timer")) + Text(" " + Format.spent(task.spent))) }
+        if task.isFromEmail { parts.append(MetaPiece(Text(Image(systemName: "envelope")) + Text(" email"))) }
+        if let repeats = task.repeats { parts.append(MetaPiece(Text(Image(systemName: "arrow.2.squarepath")) + Text(" " + repeats.phrase), .repeats)) }
+        if task.spent >= 60 { parts.append(MetaPiece(Text(Image(systemName: "timer")) + Text(" " + Format.spent(task.spent)))) }
         if showsList, let list = model.snap.list(task.listId) {
             let color = Theme.color(hex: list.color)
             if let mark = list.mark, !list.isSpecial {
-                parts.append((mark.isEmoji ? Text(mark.text) : Text(mark.text).foregroundColor(color)) + Text(" " + model.display(list.bareName)))
+                parts.append(MetaPiece((mark.isEmoji ? Text(mark.text) : Text(mark.text).foregroundColor(color)) + Text(" " + model.display(list.bareName)), .list))
             } else {
-                parts.append(Text("●").foregroundColor(color) + Text(" " + model.display(list.displayName)))
+                parts.append(MetaPiece(Text("●").foregroundColor(color) + Text(" " + model.display(list.displayName)), .list))
             }
         }
-        if !task.tags.isEmpty { parts.append(Text(task.tags.map { "#" + model.display($0) }.joined(separator: " "))) }
-        if !task.notes.isEmpty, NoteLinks.hasWords(task.notes) { parts.append(Text(Image(systemName: "text.alignleft"))) }
-        if task.event != nil { parts.append(Text(Image(systemName: "calendar"))) }
-        if task.pinned { parts.append(Text(Image(systemName: "pin.fill")).foregroundColor(Theme.accent)) }
-        if task.someday, model.place != .ideas { parts.append(Text(Image(systemName: "lightbulb"))) }
-        guard !parts.isEmpty else { return nil }
-        var line = parts[0]
-        for part in parts.dropFirst() { line = line + Text("  ·  ").foregroundColor(Theme.faint) + part }
-        return line.foregroundColor(Theme.secondary)
+        if !task.tags.isEmpty { parts.append(MetaPiece(Text(task.tags.map { "#" + model.display($0) }.joined(separator: " ")))) }
+        if !task.notes.isEmpty, NoteLinks.hasWords(task.notes) { parts.append(MetaPiece(Text(Image(systemName: "text.alignleft")))) }
+        if task.event != nil { parts.append(MetaPiece(Text(Image(systemName: "calendar")))) }
+        if task.pinned { parts.append(MetaPiece(Text(Image(systemName: "pin.fill")).foregroundColor(Theme.accent))) }
+        if task.someday, model.place != .ideas { parts.append(MetaPiece(Text(Image(systemName: "lightbulb")))) }
+        return parts
     }
 
     private var showsList: Bool {
         switch model.place {
         case .list, .inbox, .ideas: return false
-        default: return model.groupMode(model.place) != .list
+        default: return group.id == "done" || model.groupMode(model.place) != .list
         }
     }
 }
@@ -201,10 +217,7 @@ struct TaskMenu: View {
             }
         }
         Button(ids.count > 1 ? "duplicate \(ids.count)" : "duplicate") { model.duplicate(ids) }
-        Button(ids.count > 1 ? "delete \(ids.count)" : "delete", role: .destructive) {
-            model.selection = Set(ids)
-            model.deleteSelected()
-        }
+        Button(ids.count > 1 ? "delete \(ids.count)" : "delete", role: .destructive) { model.delete(ids) }
     }
 }
 
@@ -298,7 +311,7 @@ struct Sublist: View {
         edit(&items[index])
         var p = TaskPatch()
         p.subtasks = items
-        withAnimation(.spring(response: 0.24, dampingFraction: 0.6)) { model.store.update(task.id, "sublist", p) }
+        withAnimation(.spring(response: 0.24, dampingFraction: 0.6)) { model.store.update(task.id, "subtask", p) }
     }
 
     private func remove(_ id: String) {
@@ -416,7 +429,7 @@ struct TitleEditor: View {
                    },
                    onEnd: { finish(keep: true, leave: false) },
                    marks: Quick.edit(draft, weekStart: model.snap.weekStart).marks,
-                   caretAt: caret)
+                   caretAt: caret, wraps: true)
             .overlay(alignment: .topLeading) {
                 if let menu {
                     Floating(size: SlashMenu.size(menu.words.count)) {
@@ -429,9 +442,9 @@ struct TitleEditor: View {
                     .offset(y: 24)
                 }
             }
-            .onChange(of: draft) { _, now in slash.typed(now) }
+            .onChange(of: draft) { _, now in slash.typed(now); TitleDraft.shared.typed(task.id, now) }
             .onAppear { model.editingAt = nil }
-            .onDisappear { finish(keep: true, leave: false) }
+            .onDisappear { finish(keep: true, leave: false); TitleDraft.shared.typed(nil, "") }
     }
 
     /// Keeps what was typed (unless it's Escape): the words, and what slash words in it say (a
@@ -439,7 +452,8 @@ struct TitleEditor: View {
     private func finish(keep: Bool, leave: Bool) {
         guard !finished else { return }
         finished = true
-        if keep { model.retitle(task.id, to: draft) }
+        // Left as it was: nothing's read (slash words already in a title stay put).
+        if keep, draft != task.title { model.retitle(task.id, to: draft) }
         if leave { model.leaveTyping() }
         if model.editing == task.id { model.editing = nil }
     }
@@ -490,4 +504,124 @@ struct SwipeOffset: ViewModifier {
             .offset(x: offset)
             .background { SwipeBehind(offset: offset, inProgress: inProgress, timed: timed) }
     }
+}
+
+/// A piece of the gray line under a title, and what a click on it changes, if anything.
+struct MetaPiece {
+    enum Kind { case due, repeats, sublist, list }
+    let text: Text
+    let kind: Kind?
+    init(_ text: Text, _ kind: Kind? = nil) { self.text = text; self.kind = kind }
+}
+
+/// The gray line under a title: its pieces wrap as the row narrows, and a click on the day, the
+/// repeat, the sublist or the list opens a small chooser for it, under it.
+struct MetaLine: View {
+    @ObservedObject var model: AppModel
+    let task: TaskModel
+    let pieces: [MetaPiece]
+    @Local private var open: MetaPiece.Kind?
+
+    var body: some View {
+        Flow(spacing: 0) {
+            ForEach(pieces.indices, id: \.self) { index in
+                let piece = pieces[index]
+                if index > 0 { Text("  ·  ").foregroundColor(Theme.faint).layoutValue(key: FlowSeparator.self, value: true) }
+                // One line each: one too long for the row is cut short, not run past it.
+                let words = piece.text.lineLimit(1)
+                if let kind = piece.kind {
+                    words
+                        .onTapGesture { open = kind }
+                        .popover(isPresented: Binding(get: { open == kind }, set: { if !$0 { open = nil } }), arrowEdge: .bottom) {
+                            chooser(kind)
+                        }
+                } else {
+                    words
+                }
+            }
+        }
+        .font(Theme.meta)
+        .foregroundStyle(Theme.secondary)
+    }
+
+    @ViewBuilder private func chooser(_ kind: MetaPiece.Kind) -> some View {
+        switch kind {
+        case .due:
+            DuePicker(model: model, task: task) { open = nil }
+        case .repeats:
+            Choices(items: [("never", nil)] + TodRepeat.allCases.map { ($0.phrase, $0) }, chosen: task.repeats) { rule in
+                var p = TaskPatch()
+                p.repeats = .some(rule)
+                if rule != nil {
+                    if task.due == nil { p.due = .some(Day.today()) }
+                    p.someday = false
+                }
+                model.store.update(task.id, "repeat", p)
+                open = nil
+            }
+        case .sublist:
+            let list = model.snap.list(task.listId)
+            Choices(items: [("none", nil)] + (list?.projects ?? []).map { (model.display($0.name), $0.id) }, chosen: task.project) { id in
+                model.setProject(id, list: task.listId, for: [task.id])
+                open = nil
+            }
+        case .list:
+            Choices(items: model.snap.sidebarOrder.filter { !$0.archived && !$0.isDump }.map { (model.display($0.displayName), $0.id) },
+                    chosen: task.listId) { id in
+                if let id { model.move([task.id], to: id) }
+                open = nil
+            }
+        }
+    }
+}
+
+/// A short column of words to pick one from, the chosen one marked.
+private struct Choices<Value: Equatable>: View {
+    let items: [(String, Value?)]
+    let chosen: Value?
+    let pick: (Value?) -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(items.indices, id: \.self) { index in
+                    let item = items[index]
+                    HStack(spacing: 6) {
+                        Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold))
+                            .opacity(item.1 == chosen ? 1 : 0)
+                        Text(item.0).font(Theme.font(14))
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .contentShape(Rectangle())
+                    .onTapGesture { pick(item.1) }
+                }
+            }
+            .padding(6)
+        }
+        .frame(width: 190)
+        .frame(maxHeight: 300)
+        .fixedSize(horizontal: false, vertical: true)
+        .foregroundStyle(Theme.ink)
+    }
+}
+
+/// The words of the title being changed, as they're typed (once they differ from it).
+@MainActor final class TitleDraft: ObservableObject {
+    static let shared = TitleDraft()
+    @Published private(set) var id: String?
+    @Published private(set) var text = ""
+    func typed(_ id: String?, _ text: String) {
+        if self.id != id { self.id = id }
+        if self.text != text { self.text = text }
+    }
+}
+
+/// A task's title in its row: while it's being changed, what's typed, held unseen under the field
+/// (so the row is as tall as the words). Always the same view, so the field over it stays.
+private struct RowTitle: View {
+    let id: String
+    let title: String
+    @ObservedObject private var draft = TitleDraft.shared
+    var body: some View { Text(draft.id == id ? (draft.text.isEmpty ? " " : draft.text) : title) }
 }

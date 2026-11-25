@@ -209,7 +209,7 @@ struct SettingsView: View {
             switchRow("power", "open at login", Binding(get: { opensAtLogin }, set: { SMAppServiceBridge.set($0); opensAtLogin = SMAppServiceBridge.isEnabled }))
             switchRow("textformat.abc", "my typing in lowercase too", $model.lowercaseAll)
             row("timer", "focus timer") {
-                Picker("", selection: Binding(get: { Int(model.timers.defaultMinutes) }, set: { UserDefaults.standard.set(Double($0), forKey: TimerEngine.defaultMinutesKey); refresh += 1 })) {
+                Picker("", selection: Binding(get: { Int(model.timers.defaultMinutes) }, set: { Paths.defaults.set(Double($0), forKey: TimerEngine.defaultMinutesKey); refresh += 1 })) {
                     ForEach(TimerEngine.presets, id: \.self) { Text(Format.minutes($0)).tag($0) }
                 }
                 .labelsHidden()
