@@ -287,7 +287,8 @@ struct Sublist: View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(task.subtasks) { item in
                 HStack(spacing: 8) {
-                    CheckCircle(done: item.done, size: 13)
+                    // In the task's colors, its ring and its sublist's fill.
+                    CheckCircle(done: item.done, size: 13, ring: model.ring(task), fill: model.fill(task))
                         .onTapGesture { change(item.id) { $0.done.toggle() } }
                     Text(model.display(item.title))
                         .font(Theme.font(15))

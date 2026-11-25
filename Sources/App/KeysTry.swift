@@ -240,11 +240,14 @@ enum KeysTry {
             model.filter = ""
             spin(0.2)
 
-            // Delete.
+            // ⌫ never deletes (⌘⌫ does, from the menu bar).
             model.select(mom.id)
             backspace()
             spin(0.5)
-            check("⌫ deletes what's selected", model.snap.task(mom.id) == nil || model.snap.task(mom.id)?.done == true || !model.visible.contains { $0.id == mom.id })
+            check("⌫ leaves what's selected alone", model.snap.task(mom.id) != nil && model.selection == [mom.id] && !typing,
+                  "\(model.selection) \(typing)")
+            model.deleteSelected()
+            spin(0.5)
 
             // The page hidden: Return opens quick entry.
             model.showTasks = false
@@ -712,6 +715,20 @@ enum KeysTry {
             check("a list's board: the sublist inside one is a subheading in its column",
                   model.boardColumns.first { $0.head.projectId == first }?.inside.map(\.projectId) == [inner], "\(model.boardColumns.map { ($0.head.id, $0.inside.map(\.id)) })")
             model.setView(.list, for: model.place)
+            // In a list, nothing picked: the description is the list's own settings.
+            let wasShowing = model.showInspector
+            model.showInspector = true
+            model.selection = []
+            spin(0.4)
+            check("a list open, nothing picked: its settings in the description", field("list-name")?.stringValue == "board",
+                  field("list-name")?.stringValue ?? "no field")
+            model.select(a)
+            spin(0.3)
+            check("…a task picked: that task's", field("list-name") == nil && field("detail-title") != nil)
+            model.showListSettings()
+            spin(0.3)
+            check("…a click on the open list: the list's again", model.selection.isEmpty && field("list-name") != nil)
+            model.showInspector = wasShowing
             model.store.change("x") { $0.deleteTask(deep) }
             spin(0.3)
             model.selection = [a]
@@ -795,6 +812,10 @@ enum KeysTry {
                   && same("/fri", "fri") && same("/weekend", "weekend"))
             check("/endofweek, /endofmonth, /eow", same("/endofweek", "by end of the week") && same("/endofmonth", "by end of the month") && same("/eow", "by end of the week"))
             check("/in3d, /in2w, /dec5, /fri5pm", same("/in3d", "in 3 days") && same("/in2w", "in 2 weeks") && same("/dec5", "dec 5") && same("/fri5pm", "fri 5pm"))
+            check("a time after a slash day: that day's time (quick add)", same("/fri 5pm", "fri 5pm") && same("/tomorrow at 3:30pm", "tomorrow at 3:30pm"))
+            let changed = Quick.edit("essay /fri 5pm", weekStart: week), plain = Quick.edit("essay /fri 5 things", weekStart: week)
+            check("…and in a title being changed", changed.title == "essay" && changed.due == read("essay fri").due && changed.time == "17:00"
+                  && plain.title == "essay 5 things" && plain.time == nil, "\(changed.title) \(String(describing: changed.time)) · \(plain.title)")
             check("/nextfri first on the line: still a task, due then", read("/nextfri essay").title == "essay" && read("/nextfri essay").due == read("essay next fri").due
                   && Quick.command("/nextfri essay", lists: lists) == nil)
             check("a slash word that isn't a day stays as typed", read("fix /etc/hosts").title == "fix /etc/hosts" && read("essay /foo").title == "essay /foo"

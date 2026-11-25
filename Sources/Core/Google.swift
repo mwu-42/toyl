@@ -64,6 +64,9 @@ struct GEvent: Identifiable, Equatable {
     var mine: Bool
     /// The event on calendar.google.com.
     var link: String?
+    /// How many are invited (you among them), and whether it has a call (Meet, Zoom…).
+    var guests = 0
+    var video = false
 
     var day: String { Day.string(start) }
 
@@ -94,6 +97,9 @@ struct GEvent: Identifiable, Equatable {
         let creator = e["creator"] as? [String: Any], organizer = e["organizer"] as? [String: Any]
         mine = creator?["self"] as? Bool == true || organizer?["self"] as? Bool == true || (creator == nil && organizer == nil)
         link = e["htmlLink"] as? String
+        guests = (e["attendees"] as? [Any])?.count ?? 0
+        let place = location.lowercased()
+        video = e["hangoutLink"] != nil || e["conferenceData"] != nil || ["zoom.us", "meet.google", "teams.microsoft", "webex"].contains { place.contains($0) }
     }
 }
 

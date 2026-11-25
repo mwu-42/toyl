@@ -340,7 +340,7 @@ private struct WeekAllDay: View {
 
 // MARK: - hours (a day, or a week)
 
-/// The hours, for one day or several side by side: events tinted, your timed tasks dashed, now as
+/// The hours, for one day or several side by side: events as tinted blocks, your timed tasks as lines, now as
 /// a gold line. Drop a task on an hour to do it then; double-click for a new event there.
 private struct HoursView: View {
     @ObservedObject var model: AppModel
@@ -388,11 +388,14 @@ private struct HoursView: View {
                         }
                     }
                     ForEach(Array(days.enumerated()), id: \.element) { index, day in
-                        ForEach(Self.items(on: day, model: model)) { item in
+                        // Tasks first, so an event over a task's thread covers it.
+                        ForEach(Self.items(on: day, model: model).sorted { $0.isTask && !$1.isTask }) { item in
                             let y = CGFloat(item.from) * hour / 60
-                            let height = max(CGFloat(item.to - item.from) * hour / 60, 20) - 2
+                            // A task's a line (its length a thread under it); an event's a block as long as it is.
+                            let length = max(CGFloat(item.to - item.from) * hour / 60, 20) - 2
+                            let height = item.isTask ? TaskBlock.line : length
                             let share = column / CGFloat(item.columns)
-                            block(item, height: height, now: now)
+                            block(item, height: length, now: now)
                                 .frame(width: max(share - 2, 6), height: height)
                                 .offset(x: Self.gutter + column * CGFloat(index) + share * CGFloat(item.column) + 1, y: y + 1)
                                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
@@ -448,7 +451,7 @@ private struct HoursView: View {
     @ViewBuilder private func block(_ item: Placed, height: CGFloat, now: Date) -> some View {
         switch item.kind {
         case .event(let event): EventBlock(model: model, event: event, height: height, past: event.end < now, compact: compact)
-        case .task(let task): TaskBlock(model: model, task: task, height: height, compact: compact)
+        case .task(let task): TaskBlock(model: model, task: task, length: (task.duration ?? 0) > 0 ? height : 0, compact: compact)
         }
     }
 
@@ -497,6 +500,7 @@ private struct HoursView: View {
         var to = 0
         var column = 0
         var columns = 1
+        var isTask: Bool { if case .task = kind { return true } else { return false } }
 
         init(event: CalEvent) {
             id = "e:" + event.id
@@ -541,7 +545,8 @@ private struct HoursView: View {
             ends = []
         }
         for var item in ready {
-            let shownEnd = max(item.to, item.from + shortest)
+            // A task takes its line's room only (its length is a thread, not a block).
+            let shownEnd = item.isTask ? item.from + shortest : max(item.to, item.from + shortest)
             if item.from >= clusterEnd { close() }
             if let free = ends.firstIndex(where: { $0 <= item.from }) {
                 item.column = free
@@ -737,7 +742,7 @@ private struct MonthCell: View {
             }
             ForEach(tasks.prefix(max(room - events.count, 0))) { task in
                 HStack(spacing: 3) {
-                    Circle().strokeBorder(Theme.secondary, lineWidth: 1).frame(width: 7, height: 7)
+                    Circle().strokeBorder(model.ring(task) ?? Theme.secondary, lineWidth: 1).frame(width: 7, height: 7)
                     Text(model.display(task.title)).font(Theme.font(11)).foregroundStyle(Theme.ink).lineLimit(1)
                 }
             }
@@ -837,41 +842,50 @@ private struct EventDragPreview: View {
     }
 }
 
-/// A task with a time: dashed (it's yours, not the calendar's), its circle to check it off.
-/// Click to see it; drag it to another hour.
+/// A task with a time: not a block (blocks are the calendar's events) but a line at its hour: its
+/// circle in its color (a click checks it off), its title and time beside it, and, if it has a
+/// length, a faint thread down from the circle for as long. Click to see it; drag it to another hour.
 private struct TaskBlock: View {
     @ObservedObject var model: AppModel
     let task: TaskModel
-    let height: CGFloat
+    /// How long it is, in points (0: no length, no thread).
+    let length: CGFloat
     /// In a week: the title alone, small.
     var compact = false
     @Local private var hovering = false
+    /// Its line's height.
+    static let line: CGFloat = 18
 
     var body: some View {
         let done = model.isDone(task)
-        let short = height < 30 || compact
         let selected = model.selection.contains(task.id)
-        HStack(alignment: short ? .center : .top, spacing: compact ? 3 : 5) {
-            if !compact {
-                CheckCircle(done: done, late: false, size: 11)
-                    .padding(.top, short ? 0 : 3)
-                    .onTapGesture { model.complete([task.id]) }
-            }
-            VStack(alignment: .leading, spacing: 0) {
-                Text(model.display(task.title))
-                    .font(Theme.font(compact ? 11 : 12.5))
-                    .foregroundStyle(done ? Theme.secondary : Theme.ink)
-                    .strikethrough(done, color: Theme.faint)
-                    .lineLimit(short ? 1 : max(Int((height - 18) / 15), 1))
-                if !short { Text(when).font(Theme.font(11.5)).foregroundStyle(Theme.secondary).lineLimit(1) }
+        let circle: CGFloat = compact ? 9 : 11
+        HStack(spacing: compact ? 3 : 5) {
+            CheckCircle(done: done, late: false, size: circle, ring: model.ring(task), fill: model.fill(task))
+                .onTapGesture { model.complete([task.id]) }
+            Text(model.display(task.title))
+                .font(Theme.font(compact ? 11 : 12.5))
+                .foregroundStyle(done ? Theme.secondary : Theme.ink)
+                .strikethrough(done, color: Theme.faint)
+                .lineLimit(1)
+            if !compact, !when.isEmpty {
+                Text(when).font(Theme.font(11)).foregroundStyle(Theme.secondary).lineLimit(1).layoutPriority(-1)
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, compact ? 3 : 5)
-        .padding(.vertical, short ? 0 : 2)
-        .frame(height: height, alignment: short ? .center : .top)
-        .background(RoundedRectangle(cornerRadius: 4).fill(selected ? Theme.selection : hovering ? Theme.hover : Theme.paper))
-        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Theme.secondary, style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
+        .padding(.horizontal, 3)
+        .frame(height: Self.line)
+        .background(RoundedRectangle(cornerRadius: 4).fill(selected ? Theme.selection : hovering ? Theme.hover : .clear))
+        // Its length: a thread down from the circle, in its color, faint.
+        .background(alignment: .topLeading) {
+            let from = Self.line / 2 + circle / 2 + 1
+            if length > from + 4 {
+                Rectangle().fill((model.ring(task) ?? Theme.secondary).opacity(done ? 0.15 : 0.35))
+                    .frame(width: 1.5, height: length - from)
+                    .offset(x: 3 + circle / 2 - 0.75, y: from)
+                    .allowsHitTesting(false)
+            }
+        }
         .opacity(done ? 0.8 : 1)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
@@ -930,7 +944,7 @@ private struct AllDaySection: View {
                     if open {
                         ForEach(tasks) { task in
                             HStack(spacing: 6) {
-                                CheckCircle(done: model.isDone(task), size: 11).onTapGesture { model.complete([task.id]) }
+                                CheckCircle(done: model.isDone(task), size: 11, ring: model.ring(task), fill: model.fill(task)).onTapGesture { model.complete([task.id]) }
                                 Text(model.display(task.title)).font(Theme.font(12.5)).lineLimit(1)
                             }
                             .contentShape(Rectangle())

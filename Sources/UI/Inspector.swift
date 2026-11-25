@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The right: everything about the selected task, to change in place; or, with nothing selected,
-/// the day at a glance.
+/// the list's own settings (in a list), else the day at a glance.
 struct InspectorView: View {
     @ObservedObject var model: AppModel
 
@@ -10,6 +10,9 @@ struct InspectorView: View {
             TaskDetail(model: model, task: task).id(task.id)
         } else if model.selection.count > 1 {
             ManyDetail(model: model)
+        } else if case .list(let id) = model.place, let list = model.snap.list(id), !list.isSpecial {
+            // In a list, nothing picked: the list's own settings.
+            ListDetail(model: model, list: list).id(id)
         } else {
             DayGlance(model: model)
         }
@@ -536,7 +539,8 @@ struct SublistRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            CheckCircle(done: item.done, size: 14)
+            // The task's colors, ring and fill.
+            CheckCircle(done: item.done, size: 14, ring: model.ring(task), fill: model.fill(task))
                 .onTapGesture { change { $0.done.toggle() } }
             PlainField(text: $text, font: Theme.nsFont(15), color: item.done ? Theme.nsSecondary : Theme.nsInk,
                        onSubmit: { save(); model.leaveTyping() },

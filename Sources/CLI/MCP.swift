@@ -238,8 +238,9 @@ enum Tools {
                  "Reads the owner's Canvas (if they've connected it) and brings what's due into toyl: each new assignment, quiz or graded discussion becomes a task due when Canvas says, in the list named like its course (else the inbox), with its Canvas link in the notes and a canvas field. Due dates Canvas moved move the task; ones submitted on Canvas are checked off.",
                  object(["dry_run": bool("say what would change, without changing it")]), idempotent: false),
             tool("pull_item", "find something and add it as a task",
-                 "Looks for the one thing the words describe and adds it as a task, as the window's /pull does: an assignment on Canvas (its due day and time, its course's list, its Canvas link), an event on Google Calendar (its day and time, its link), or an email (its subject, a day it names, its link). A word in the query naming the place (\"canvas\", \"calendar\", \"email\") looks only there. One already in the list is returned rather than added twice. Nothing's added if nothing fits most of the words.",
-                 object(["query": string("what to look for, e.g. \"pwr rba final draft canvas\""),
+                 "Looks for the one thing the words describe and adds it as a task, as the window's /pull does: an assignment on Canvas (its due day and time, its course's list, its Canvas link), an event on Google Calendar (its day and time, its link; the task follows the event if it moves), or an email (its subject, a day it names, its link). A word in the query naming the place (\"canvas\", \"calendar\", \"email\") looks only there. A plural kind (\"meetings\", \"events\", \"assignments\", \"emails\") or \"upcoming\" pulls each one coming up (the next 30 days; a repeating event's next time only). With a list, it's what's about that list (its name in the event's label, calendar or words; a course's assignments), put in that list. One already in the list is returned rather than added twice. Nothing's added if nothing fits most of the words.",
+                 object(["query": string("what to look for, e.g. \"pwr rba final draft canvas\" or \"calendar meetings\""),
+                         "list": string("the list it's for (its name), as when /pull is typed in that list"),
                          "dry_run": bool("say what would be added, without adding it")], required: ["query"]), idempotent: false),
             tool("add_journal_entry", "write in the journal",
                  "Adds a strip to the owner's journal: a few words for a day (today unless one's given: \"yesterday\", \"fri\", \"2026-12-01\"), with how much it matters, 0 (the usual) to 3.",
@@ -480,11 +481,15 @@ enum Tools {
             let outcome = try Actions.pullCanvas(apply: !dry)
             return [(dry ? "would_add" : "added"): outcome.added, "moved": outcome.moved, "done_on_canvas": outcome.done, "sorted_into_lists": outcome.sorted]
         case "pull_item":
-            let made = try Actions.pull(a["query"] as? String ?? "", apply: !(a["dry_run"] as? Bool ?? false))
-            var info: [String: Any] = ["from": made.found.source, "found": made.found.title, "said": made.said]
-            if let link = made.found.link { info["link"] = link }
-            if let task = made.task { info["task"] = Ops.json(task, in: try Actions.snapshot()) }
-            return info
+            let made = try Actions.pull(a["query"] as? String ?? "", list: (a["list"] as? String).flatMap { $0.isEmpty ? nil : $0 },
+                                        apply: !(a["dry_run"] as? Bool ?? false))
+            let snap = try Actions.snapshot()
+            let found = made.pulled.found.map { found -> [String: Any] in
+                var info: [String: Any] = ["from": found.source, "found": found.title]
+                if let link = found.link { info["link"] = link }
+                return info
+            }
+            return ["found": found, "said": made.said, "tasks": made.tasks.map { Ops.json($0, in: snap) }]
         case "add_journal_entry":
             let made = try Actions.addJournal(a["text"] as? String ?? "", day: (a["day"] as? String).flatMap { $0.isEmpty ? nil : $0 },
                                               importance: (a["importance"] as? NSNumber)?.intValue)

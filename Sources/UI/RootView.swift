@@ -412,9 +412,13 @@ struct SidebarRow: View {
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture {
-            let again = DoubleClick.second("sidebar:" + place.key) && model.place == place
+            let wasOpen = model.place == place
+            let again = DoubleClick.second("sidebar:" + place.key) && wasOpen
             model.place = place
-            if again, let key = renameKey { model.renaming = key }
+            if again, let key = renameKey { model.renaming = key; return }
+            // A click on one of your lists: its settings in the description (opened, nothing picked,
+            // on a click on the list already open).
+            if wasOpen, case .list(let id) = place, model.snap.list(id)?.isSpecial == false { model.showListSettings() }
         }
         .modifier(SidebarDrag(model: model, payload: payload, name: name))
         .columnDrop(model, lit: $targeted, inset: 10, accepts: accepts, reorders: { payload != nil && Drag.kind($0) == Drag.kind(payload) },

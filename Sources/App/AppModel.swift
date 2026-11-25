@@ -245,7 +245,7 @@ final class AppModel: ObservableObject {
                 folded.remove(id)
             } else {
                 folded.insert(id)
-                // What's folded away can't stay selected (⌫ would delete what can't be seen).
+                // What's folded away can't stay selected (⌘⌫ would delete what can't be seen).
                 if let shut = groups.first(where: { $0.id == group.id }),
                    case let hidden = ([shut] + inside(shut)).flatMap(\.tasks).map(\.id), !hidden.isEmpty {
                     selection.subtract(hidden)
@@ -572,23 +572,42 @@ final class AppModel: ObservableObject {
         case .timer(let minutes, let stopwatch):
             return stopwatch ? "a stopwatch" : minutes.map { Format.minutes($0) + " timer" } ?? "a timer"
         case .pull(let query):
-            let (words, place) = Lookup.split(query)
-            if words.isEmpty { return "pull from canvas, the calendar or email" }
-            return "pull “" + words.joined(separator: " ") + "” from " + (place ?? "canvas, the calendar or email")
+            let ask = Lookup.read(query, snap: snap, list: pullList(under: group))
+            let from = " from " + (ask.place ?? "canvas, the calendar or email")
+            let words = ask.words.isEmpty ? nil : "“" + ask.words.joined(separator: " ") + "”"
+            let list = ask.list.map { " for " + display($0.mark?.rest ?? $0.name) } ?? ""
+            if ask.many { return "pull " + [words, (ask.kind?.rawValue ?? "everything") + " coming up"].compactMap { $0 }.joined(separator: " ") + list + from }
+            if let kind = ask.kind, words == nil { return "pull the next " + kind.one + list + from }
+            guard let words else { return "pull" + list + from }
+            return "pull " + words + (ask.kind.map { " (" + $0.one + ")" } ?? "") + list + from
         }
+    }
+
+    /// The list a pull typed here is for: the heading's it's under, else the list that's open.
+    func pullList(under group: TaskGroup?) -> ListModel? {
+        let id: String?
+        if let list = group?.listId { id = list } else if case .list(let open) = place { id = open } else { id = nil }
+        return id.flatMap { snap.list($0) }.flatMap { $0.isSpecial ? nil : $0 }
     }
 
     /// `/pull <words>`: the thing they describe, looked for (Canvas, the calendar, email) and brought
     /// in as a task with its day, its list and a link back; one already here is shown instead.
-    /// `quiet` (from the phone): nothing on the Mac moves to show it.
-    func pull(_ query: String, quiet: Bool = false) {
-        let (words, _) = Lookup.split(query)
-        guard !words.isEmpty else { banner = "say what to pull: /pull pwr rba final draft canvas"; return }
-        banner = "looking for “" + words.joined(separator: " ") + "”…"
+    /// Typed in a list, it's what's about that list, put there; a plural ("meetings") brings each one
+    /// coming up. `quiet` (from the phone): nothing on the Mac moves to show it.
+    func pull(_ query: String, list: ListModel? = nil, quiet: Bool = false) {
+        let ask = Lookup.read(query, snap: snap, list: list)
+        guard !ask.words.isEmpty || ask.kind != nil || (ask.many && ask.list != nil) else {
+            banner = "say what to pull: /pull pwr rba final draft canvas"
+            return
+        }
+        let asked = (ask.words + (ask.kind.map { [$0.rawValue] } ?? [])).joined(separator: " ")
+        banner = "looking for “" + asked + "”" + (ask.list.map { " for " + display($0.mark?.rest ?? $0.name) } ?? "") + "…"
         let snap = self.snap
         Task { @MainActor in
             do {
-                let found = try await Lookup.find(query, snap: snap)
+                let pulled = try await Lookup.find(query, snap: snap, list: list)
+                if pulled.many { return pullMany(pulled, quiet: quiet) }
+                guard let found = pulled.found.first else { return }
                 if let existing = found.existing, self.snap.task(existing) != nil {
                     if !quiet { reveal(task: existing) }
                     banner = "already here: “" + found.title + "”"
@@ -605,6 +624,27 @@ final class AppModel: ObservableObject {
                 banner = (error as? Ops.Failure)?.description ?? "\(error)"
             }
         }
+    }
+
+    /// Each one pulled (those not here already), in one step.
+    private func pullMany(_ pulled: Lookup.Pulled, quiet: Bool) {
+        let new = pulled.found.filter { found in found.existing.map { snap.task($0) == nil } ?? true }
+        let here = pulled.found.count - new.count
+        let drafts = new.map { found -> (String, TaskDraft) in
+            var draft = found.draft
+            draft.position = .bottom
+            return (UID.make(), draft)
+        }
+        if !drafts.isEmpty {
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                store.change("pull") { doc in for (id, draft) in drafts { _ = doc.addTask(draft, id: id) } }
+            }
+        }
+        let source = pulled.found.first?.source ?? ""
+        let what = pulled.what == "things" ? "" : " " + pulled.what
+        banner = (drafts.isEmpty ? "nothing new" : "pulled \(drafts.count)" + what) + " from " + source
+            + (here > 0 ? " · \(here) here already" : "")
+        if !quiet, let first = drafts.first?.0 { reveal(task: first) }
     }
 
     /// Makes what a command says. `quiet` (from the phone): nothing on the Mac moves or waits for
@@ -652,7 +692,7 @@ final class AppModel: ObservableObject {
             calendarForm = calendar.form(title: title, due: due, time: time, minutes: minutes)
             return true
         case .pull(let query):
-            pull(query, quiet: quiet)
+            pull(query, list: quiet ? nil : pullList(under: group), quiet: quiet)
             return false
         case .timer(let minutes, let stopwatch):
             timers.start(task: nil, minutes: minutes.map(Double.init), stopwatch: stopwatch, label: stopwatch ? "stopwatch" : "timer")
@@ -1250,6 +1290,24 @@ final class AppModel: ObservableObject {
 
     func setColor(_ color: String, list id: String) { store.change("color") { $0.updateList(id, color: color) } }
 
+    /// A list's notes (a few words about it).
+    func setNotes(_ notes: String, list id: String) { store.change("notes") { $0.updateList(id, notes: notes) } }
+
+    /// A click on the list that's open: nothing picked, so the description shows the list's own
+    /// settings (and the description comes out, if it was put away, unless the click was the first
+    /// of a double-click, which renames).
+    func showListSettings() {
+        selection = []
+        anchor = nil
+        editing = nil
+        guard !showInspector else { return }
+        let place = place
+        DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval) { [weak self] in
+            guard let self, self.place == place, self.renaming == nil, self.selection.isEmpty else { return }
+            self.setShown(.details, true)
+        }
+    }
+
     /// The whole list in its color: each of its tasks' own colors taken off (one step).
     func listColorEverywhere(_ id: String) {
         let colored = snap.tasks.filter { $0.listId == id && $0.color != nil }.map(\.id)
@@ -1691,7 +1749,8 @@ final class AppModel: ObservableObject {
     /// - Return: a new task (the caret in quick add; with the page hidden, quick entry)
     /// - a letter: the start of a new task, typed into quick add
     /// - ↑ ↓ (⇧ to extend): move the selection; ↑ from the first task goes up into quick add
-    /// - space: the description, shown or hidden · ⌫: delete · Escape: let go of what's selected
+    /// - space: the description, shown or hidden · Escape: let go of what's selected
+    /// - ⌫ does nothing (a slip of a key never deletes: ⌘⌫, the right-click menu or a swipe does)
     func watchKeys(in window: NSWindow, quickEntry: @escaping () -> Void) {
         Keys.window = window
         guard keyWatch == nil else { return }
@@ -1775,8 +1834,7 @@ final class AppModel: ObservableObject {
         case 49 where list && !selection.isEmpty: // space
             setShown(.details, !showInspector)
             return true
-        case 51 where list && !selection.isEmpty, 117 where list && !selection.isEmpty: // delete
-            deleteSelected()
+        case 51 where list, 117 where list: // ⌫: nothing (and no beep)
             return true
         case 53: // escape
             if addingTo != nil || addingSublist != nil {

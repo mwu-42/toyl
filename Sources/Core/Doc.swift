@@ -26,6 +26,8 @@ struct TaskDraft {
     var email: MailLink?
     /// The Canvas assignment it's for.
     var canvas: CanvasLink?
+    /// The calendar event it's for (pulled from one: it follows it).
+    var event: EventLink?
     /// The project (in its list) it's part of.
     var project: String?
     /// The id for the list `newListName` makes, if it makes one (made outside the change, so it's the
@@ -302,6 +304,7 @@ struct Doc {
         if let source = draft.source { entry["source"] = source }
         if let email = draft.email { entry["email"] = email.entry }
         if let canvas = draft.canvas { entry["canvas"] = canvas.entry }
+        if let event = draft.event { entry["event"] = event.entry }
         if let project = draft.project, projectIds(in: list).contains(project) { entry["project"] = project }
         self[task: id] = entry
         return id

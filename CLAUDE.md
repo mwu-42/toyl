@@ -117,7 +117,7 @@ It's the v3 format Oyl's to-do store reads, grown:
   minutes typed, a stopwatch; Return alone the usual). Rows have no timer button: the soft left swipe is it.
 - **The keys are the window's** (`AppModel.watchKeys`, a key watcher, not SwiftUI focus): whenever nothing's being
   typed, Return starts a new task (the caret in quick add; quick entry with the page hidden), a typed letter starts
-  one, ↑ ↓ move (← → from column to column on a board), space shows the description, ⌫ deletes, Escape lets go. A click on a task (or ⌘E) edits its title,
+  one, ↑ ↓ move (← → from column to column on a board), space shows the description, Escape lets go. ⌫ does nothing there (deleting is ⌘⌫, right-click › delete, or a hard left swipe). A click on a task (or ⌘E) edits its title,
   the caret where the click was (`AppModel.editingAt`, `PlainField(caretAt:)`); ⌘/⇧-click only selects. Return
   never edits. Fields take the caret themselves (`PlainField` `autofocus`, `name`, `focus`) and let go with
   `Keys.letGo()` only when closed by a key, never on a click elsewhere. A title being typed is kept however it
@@ -188,7 +188,9 @@ It's the v3 format Oyl's to-do store reads, grown:
   and agents still say project. Moving a task to another list takes it out of its project.
 - **Calendar**: day, week and month (`CalendarMode`); the today button always shows; events stay clearly
   colored (past ones barely faded). Dragging an event onto a task ties them one way (`event.follows`): the
-  task takes the event's day, time, length and list, and toyl never writes to that event.
+  task takes the event's day, time, length and list, and toyl never writes to that event. Events are tinted blocks;
+  a timed task is never a block (`TaskBlock`): a line at its hour, its circle in its color, its title and time, and
+  a faint thread down from the circle for its length. It takes only its line's room when sharing the width.
 - **Swipes** (Mail's way): right moves a task into its list's "in progress" section, left deletes it.
 - **Links** show as cards in the details only, never on rows.
 - **No sections in the window**: a list is one list (no "group by section", no "add a section"). Sections still
@@ -208,7 +210,12 @@ It's the v3 format Oyl's to-do store reads, grown:
   words describe, found on Canvas (its due day and time, its course's list, its link, a `canvas` link so pulls don't
   repeat it), Google Calendar (its day, time, length, link) or Gmail (its subject, a day it names, its link). A word
   naming the place ("canvas", "calendar", "email") looks only there. It must fit most of the words; one already
-  here is shown, not added again.
+  here is shown, not added again. Typed in a list (or with "~list", `--list`, MCP `list`), it's what's about that
+  list (`Lookup.about`: its name in the event's label, calendar or words; a course's assignments), put there. A kind
+  word (`Lookup.kinds`: "meeting(s)" means timed events with guests, a call or a meeting's name; "events",
+  "assignments", "emails") picks where and what; a plural or "upcoming" pulls each one in the next 30 days, a
+  repeating event's next time only, in one undo step. Events pulled are followed (`event.follows`). A pull reads
+  every calendar in your Google list, not only those shown in toyl.
 - **A double-click on a task** with the calendar open shows the day it's due there (`clickWatch`: the first click
   began changing its title, the second is caught); without the calendar, the title's typed in as usual. A title
   already open when the clicks began keeps them (`editingBeforeClicks`): the double-click selects a word.
@@ -259,6 +266,11 @@ It's the v3 format Oyl's to-do store reads, grown:
   title, the notes right under it (no box), the subtasks; then list, sublist, tags, color; the timer, the calendar,
   ideas and delete. The same picker opens from a row's day.
 - **The sidebar's order**: the places, the lists in their groups, archived, then filters, then tags.
+- **A list's settings** (`ListDetail`): in one of your lists with no task picked, the description is the list's
+  own: its name (the emoji kept), notes, color (and "every task in it this color"), emoji, group, view (list or
+  kanban), its sublists with their colors (`SublistColors`), archive, delete. A click on the list that's already
+  open in the sidebar lets go of the selection to show them, and brings the description out if it was put away
+  (`AppModel.showListSettings`, after the double-click wait, so a double-click still only renames).
 - **Class tasks from the calendar** (`ClassPull`, `toyl cal pull`, the menu bar): events naming a course list by its
   code go to the `claude` command line (Haiku; `--tools "" --strict-mcp-config --safe-mode`, so no tools or MCP at all,
   since an invite's words are anyone's; an empty folder of its own; two minutes at most; one pull at a time; a failed
@@ -270,7 +282,8 @@ It's the v3 format Oyl's to-do store reads, grown:
   the list whose course code is in the course's name, coded lists before whole names, the longest code winning).
 - **Late is quiet**: a soft red date and nothing else. No badges, red headings or red circles.
 - **Sublists, not steps**: a task's sub-items (`subtasks` in the file) are its sublist, always shown under it in
-  the list. Setup instructions are indented sublists too, never numbered steps.
+  the list. Setup instructions are indented sublists too, never numbered steps. Their circles take the task's
+  colors (its ring and its sublist's fill), in the row and in the description.
 - **Prompts are a word or two**: "new task", "when", "how long". No examples in fields.
 - **Panels resize** by dragging the line between them (`PanelDivider`); widths are kept. Dragged well past its
   narrowest (90 points, `closeReach`), a panel (the sidebar, the description, the calendar) fades, and let go there it

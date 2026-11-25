@@ -67,16 +67,20 @@ enum CLI {
             case "watch": throw Ops.Failure("watching was taken out of toyl")
             case "journal": try journal(args)
             case "pull":
-                // toyl pull <words> [--dry-run]: the thing they describe, from canvas, the calendar or email.
-                let made = try Actions.pull(args.positional.joined(separator: " "), apply: !args.has("dry-run"))
+                // toyl pull <words> [--list <list>] [--dry-run]: the thing they describe, from canvas, the
+                // calendar or email (for that list: what's about it; "meetings": each one coming up).
+                let made = try Actions.pull(args.positional.joined(separator: " "), list: args.value("list"), apply: !args.has("dry-run"))
                 if args.has("json") {
-                    var info: [String: Any] = ["from": made.found.source, "found": made.found.title, "said": made.said]
-                    if let link = made.found.link { info["link"] = link }
-                    if let task = made.task { info["task"] = Ops.json(task, in: try Actions.snapshot()) }
-                    print(Ops.text(info))
+                    let snap = try Actions.snapshot()
+                    let found = made.pulled.found.map { found -> [String: Any] in
+                        var info: [String: Any] = ["from": found.source, "found": found.title]
+                        if let link = found.link { info["link"] = link }
+                        return info
+                    }
+                    print(Ops.text(["found": found, "said": made.said, "tasks": made.tasks.map { Ops.json($0, in: snap) }]))
                 } else {
                     print(made.said)
-                    if let link = made.found.link { print("  " + link) }
+                    if !made.pulled.many, let link = made.pulled.found.first?.link { print("  " + link) }
                 }
             case "duplicate":
                 let copy = try Actions.duplicate(args.positional.joined(separator: " "))

@@ -221,3 +221,20 @@ When it's taken in, write `11` into `~/Oyl/.toyl-sync`.
   - If Oyl checks tasks off itself, it may tick their subtasks and leave "in progress" the same way. Optional.
 
 When it's taken in, write `12` into `~/Oyl/.toyl-sync`.
+
+## 13 · 2026-11-25 · /pull for a list, many at once; ⌫ no longer deletes
+
+- **/pull** now reads a kind of thing ("meetings", "events", "assignments", "emails") and a plural or "upcoming"
+  pulls each one coming up (the next 30 days; a repeating event's next time only). Typed in a list (or with
+  "~list" in the words, `toyl pull <words> --list <list>`, MCP `pull_item`'s `list`), it pulls what's about that
+  list (its name on the event's label, its calendar or its words) into that list. A pulled event's task carries
+  `event: {id, calendar, follows: true}`, the same link a task gets when an event is dragged onto it, so it follows
+  the event's day, time and length.
+- **`toyl pull` output**: one line per thing ("pulled: …", "already here: …", "would pull: …"). `--json` is now
+  `{found: [{from, found, link?}], said, tasks: [task…]}` (it was `{from, found, link?, said, task?}`). MCP
+  `pull_item` answers the same way.
+- **The window's ⌫** no longer deletes the selected task (⌘⌫ from the menu bar still does). Nothing in the file.
+- What Oyl should do:
+  - If Oyl reads `toyl pull --json`, read `found` as a list and `tasks` as a list. Otherwise nothing.
+
+When it's taken in, write `13` into `~/Oyl/.toyl-sync`.

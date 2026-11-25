@@ -505,27 +505,56 @@ extension Actions {
             return (stopwatch ? "stopwatch going" : "timer going", ["made": "timer", "id": timer.id])
         case .pull(let query):
             let made = try pull(query, apply: true)
-            guard let task = made.task else { return (made.said, ["made": "nothing", "said": made.said]) }
-            return (made.said, ["made": "task", "from": made.found.source, "task": Ops.json(task, in: try snapshot())])
+            guard !made.tasks.isEmpty else { return (made.said, ["made": "nothing", "said": made.said]) }
+            let snap = try snapshot()
+            if made.tasks.count == 1, let task = made.tasks.first {
+                return (made.said, ["made": "task", "from": made.pulled.found.first?.source ?? "", "task": Ops.json(task, in: snap)])
+            }
+            return (made.said, ["made": "tasks", "from": made.pulled.found.first?.source ?? "", "tasks": made.tasks.map { Ops.json($0, in: snap) }])
         }
     }
 
     /// `/pull <words>`: what they describe, found (Canvas, the calendar, email) and added as a task
-    /// (unless `apply` is false, or it's here already). What was found, and the task for it.
-    static func pull(_ query: String, apply: Bool) throws -> (found: Lookup.Found, task: TaskModel?, said: String) {
+    /// (unless `apply` is false, or it's here already). `list`: for that list (what's about it, put
+    /// there); a plural ("meetings") pulls each one coming up. What was found, and the tasks for it
+    /// (new or already here).
+    static func pull(_ query: String, list ref: String? = nil, apply: Bool) throws -> (pulled: Lookup.Pulled, tasks: [TaskModel], said: String) {
         let snap = try snapshot()
-        let found = try waitFor { try await Lookup.find(query, snap: snap) }
-        if let existing = found.existing, let task = snap.task(existing) {
-            return (found, task, "already here: " + task.title + " (" + task.id + ")")
+        let list = try ref.map { name -> ListModel in
+            guard let found = Ops.list(name, in: snap) else { throw Ops.Failure("no list called “\(name)”") }
+            return found
         }
-        let when = found.draft.due.map { " · " + Format.day($0) + (found.draft.time.map { " " + Format.time($0) } ?? "") } ?? ""
-        guard apply else { return (found, nil, "would pull: " + found.draft.title + " from " + found.source + when) }
-        var draft = found.draft
-        if draft.newListName != nil { draft.newListId = UID.make() }
-        let id = UID.make()
-        let saved = try save { _ = $0.addTask(draft, id: id) }
-        let task = saved.task(id)
-        return (found, task, "pulled: " + (task?.title ?? draft.title) + " from " + found.source + when + (task.map { " (" + $0.id + ")" } ?? ""))
+        let pulled = try waitFor { try await Lookup.find(query, snap: snap, list: list) }
+        func when(_ draft: TaskDraft) -> String {
+            draft.due.map { " · " + Format.day($0) + (draft.time.map { " " + Format.time($0) } ?? "") } ?? ""
+        }
+        var lines: [String] = []
+        var tasks: [TaskModel] = []
+        var adding: [(String, TaskDraft)] = []
+        for found in pulled.found {
+            if let existing = found.existing, let task = snap.task(existing) {
+                tasks.append(task)
+                lines.append("already here: " + task.title + " (" + task.id + ")")
+                continue
+            }
+            guard apply else {
+                lines.append("would pull: " + found.draft.title + " from " + found.source + when(found.draft))
+                continue
+            }
+            var draft = found.draft
+            if draft.newListName != nil { draft.newListId = UID.make() }
+            if pulled.many { draft.position = .bottom }
+            adding.append((UID.make(), draft))
+        }
+        if !adding.isEmpty {
+            let saved = try save { doc in for (id, draft) in adding { _ = doc.addTask(draft, id: id) } }
+            for (id, draft) in adding {
+                let task = saved.task(id)
+                if let task { tasks.append(task) }
+                lines.append("pulled: " + (task?.title ?? draft.title) + " from " + (pulled.found.first?.source ?? "") + when(draft) + (task.map { " (" + $0.id + ")" } ?? ""))
+            }
+        }
+        return (pulled, tasks, lines.joined(separator: "\n"))
     }
 
     /// A new project in a list. Its id.

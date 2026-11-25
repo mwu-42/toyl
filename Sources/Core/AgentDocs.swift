@@ -110,8 +110,11 @@ enum AgentDocs {
 
         `pull_item` (or `toyl pull <words>`, or `/pull <words>` in quick add) finds the one thing the words describe and \
         adds it as a task: an assignment on Canvas (its due day and time, its course's list, its link), an event on \
-        Google Calendar, or an email. A word naming the place ("canvas", "calendar", "email") looks only there. One \
-        already in the list isn't added twice.
+        Google Calendar (the task follows the event if it moves), or an email. A word naming the place ("canvas", \
+        "calendar", "email") looks only there. A plural kind ("meetings", "events", "assignments", "emails") or \
+        "upcoming" pulls each one coming up (the next 30 days). With `list` (or `--list <name>`, or "~name" in the words), \
+        it's what's about that list (its name on the event's label, calendar or words), put in that list: \
+        `toyl pull calendar meetings --list treehacks`. One already in the list isn't added twice.
 
         ## Sublists inside sublists
 

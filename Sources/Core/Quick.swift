@@ -510,6 +510,8 @@ extension Quick {
     }
 
     private static let slashWord = pattern(#"(?<!\S)/([\p{L}\p{N}]+)(?!\S)"#)
+    /// A time just after a slash day ("/fri 5pm", "/tomorrow at 3:30", "/dec5 @ noon"): it's that day's time.
+    private static let timeAfter = pattern(#"^\s+((?:at\s+|@\s*)?(?:\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.|a|p)|\d{1,2}:\d{2}|noon|midnight|(?<=at\s|@)\d{1,2}))(?!\S)"#)
     private static let runTogether: [(NSRegularExpression, String)] = [
         (pattern(#"^endof"#), "end of "),
         (pattern(#"\b(next|this|the)(?=[a-z])"#), "$1 "),
@@ -578,6 +580,17 @@ extension Quick {
                 let read = parse("x " + phrase, lists: [], now: now, weekStart: weekStart)
                 out.due = read.due
                 out.time = read.time
+                // A time said just after it sets that day's time (read as quick add reads it).
+                let end = NSMaxRange(match.range)
+                let after = ns.substring(from: end)
+                if let time = matchesOf(timeAfter, in: after).first {
+                    let said = (after as NSString).substring(with: time.range(at: 1))
+                    let timed = parse("x " + phrase + " " + said, lists: [], now: now, weekStart: weekStart)
+                    if let clock = timed.time, timed.due == read.due {
+                        out.time = clock
+                        taken.append(NSRange(location: end, length: time.range.length))
+                    }
+                }
             } else {
                 continue
             }
