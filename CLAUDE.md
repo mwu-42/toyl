@@ -187,7 +187,9 @@ It's the v3 format Oyl's to-do store reads, grown:
   list, then the classifier (sure, with real word overlap), then Apple's model, which must also say YES to "same
   kind of thing". Never a loose guess: what fits nowhere stays in the inbox.
 - **No timers bar at the window's foot.** A running timer shows on its task and in timers; one that's gone off
-  is said at the top.
+  is said at the top (`RingingBar`): check it off, 5 more minutes, or as long as is typed ("20", "1h", "5pm":
+  `Ops.timerMinutes`), ok. The notification has "more time…" (typed in it), the phone "more…". A scratch list's
+  timers ring silently.
 - **Projects** live in a list (`list.projects: [{id, name}]`, `task.project`): big headings in a list's view
   (group by project, the default for lists), tasks in none first. **The window calls them sublists** ("new sublist",
   `/sublist`, `/project` still works); a task's own sub-items are its **subtasks** there. The file, the command line
