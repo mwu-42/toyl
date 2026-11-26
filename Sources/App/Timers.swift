@@ -41,11 +41,12 @@ final class TimerEngine: ObservableObject {
 
     func timer(for task: String) -> TimerModel? { timers.first { $0.taskId == task } }
 
-    /// Starts a countdown (the task's own length, else the usual 25 minutes) or a stopwatch. A
-    /// task already being timed is paused or carried on instead.
+    /// Starts a countdown or a stopwatch. A countdown with no length said runs till its task's
+    /// deadline (a week away at most), else for the task's own length, else the usual. A task
+    /// already being timed is paused or carried on instead.
     func start(task: TaskModel?, minutes: Double? = nil, stopwatch: Bool = false, label: String? = nil) {
         if let task, let going = timer(for: task.id) { return togglePause(going.id) }
-        let length = (minutes ?? task?.duration.map(Double.init) ?? defaultMinutes) * 60
+        let length = minutes.map { $0 * 60 } ?? task?.untilDeadline() ?? (task?.duration.map(Double.init) ?? defaultMinutes) * 60
         // A countdown asks to be held on Oyl's closed notch, where it's seen from any app.
         let timer = TimerModel(label: label ?? task?.title ?? "timer", taskId: task?.id, kind: stopwatch ? .stopwatch : .countdown,
                                duration: stopwatch ? 0 : min(max(length, 1), 7 * 86400), pin: !stopwatch)

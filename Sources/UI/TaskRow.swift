@@ -39,6 +39,15 @@ struct TaskRow: View {
                 }
             }
             Spacer(minLength: 6)
+            // Late: put off in a click, shown while the pointer's on it (its room always held, so
+            // the title never wraps anew).
+            if !done, let day = task.postponed(at: now) {
+                Quiet(label: "postpone", symbol: "arrow.turn.up.right", size: 13) { model.postpone(menuTargets) }
+                    .help("to " + Format.day(day, now: now))
+                    .opacity(hovering ? 1 : 0)
+                    .allowsHitTesting(hovering)
+                    .padding(.top, 1)
+            }
             if let timer {
                 TimerChip(model: model, timer: timer)
                     .transition(.scale(scale: 0.6).combined(with: .opacity))
@@ -143,11 +152,10 @@ struct TaskRow: View {
             parts.append(MetaPiece(Text(when).foregroundColor(color), .due))
         }
         if let project = model.snap.list(task.listId)?.project(task.project), group.projectId != project.id {
-            parts.append(MetaPiece(Text(Image(systemName: "folder")) + Text(" " + model.display(project.name)), .sublist))
+            parts.append(MetaPiece(Text(model.display(project.name)), .sublist))
         }
         if task.isFromEmail { parts.append(MetaPiece(Text(Image(systemName: "envelope")) + Text(" email"))) }
         if let repeats = task.repeats { parts.append(MetaPiece(Text(Image(systemName: "arrow.2.squarepath")) + Text(" " + repeats.phrase), .repeats)) }
-        if task.spent >= 60 { parts.append(MetaPiece(Text(Image(systemName: "timer")) + Text(" " + Format.spent(task.spent)))) }
         if showsList, let list = model.snap.list(task.listId) {
             let color = Theme.color(hex: list.color)
             if let mark = list.mark, !list.isSpecial {
@@ -187,7 +195,7 @@ struct TimerChip: View {
             HStack(spacing: 5) {
                 if timer.kind == .countdown {
                     Ring(fraction: timer.fractionLeft(at: now), size: 13, line: 1.8, color: timer.isRunning ? Theme.accent : Theme.faint)
-                    Text(Format.clock(timer.remaining(at: now)))
+                    Text(Format.left(timer.remaining(at: now)))
                 } else {
                     Image(systemName: "stopwatch").font(.system(size: 11))
                     Text(Format.clock(timer.worked(at: now), roundingUp: false))
@@ -204,21 +212,32 @@ struct TimerChip: View {
     }
 }
 
-/// A timer's length, chosen after a swipe: the usual ones in a click, minutes typed ("45", "1h20"),
-/// or a stopwatch. Return with nothing typed starts the usual length.
+/// A timer's length, chosen after a swipe: till the task's deadline (first, when it has one within
+/// the week), the usual ones in a click, a length or a time typed ("45", "1h20", "5pm"), or a
+/// stopwatch. Return with nothing typed starts the first: the deadline, else the usual.
 struct TimerChooser: View {
     @ObservedObject var model: AppModel
     let task: TaskModel
     @Local private var typed = ""
 
     var body: some View {
+        let deadline = task.untilDeadline() != nil ? Format.till(task) : nil
         VStack(alignment: .leading, spacing: 10) {
+            if let deadline {
+                Button { start(nil) } label: {
+                    Label(deadline, systemImage: "flag").font(Theme.font(14)).foregroundStyle(Theme.ink)
+                        .padding(.horizontal, 10).padding(.vertical, 3)
+                        .background(Capsule().fill(Theme.selectionFocused))
+                }
+                .buttonStyle(.plain)
+                .help("runs out when it's due")
+            }
             HStack(spacing: 6) {
                 ForEach(TimerEngine.presets, id: \.self) { minutes in
                     Button { start(Double(minutes)) } label: {
                         Text(Format.minutes(minutes)).font(Theme.font(14)).foregroundStyle(Theme.ink)
                             .padding(.horizontal, 9).padding(.vertical, 3)
-                            .background(Capsule().fill(Double(minutes) == model.timers.defaultMinutes ? Theme.selectionFocused : Theme.field))
+                            .background(Capsule().fill(deadline == nil && Double(minutes) == usual ? Theme.selectionFocused : Theme.field))
                     }
                     .buttonStyle(.plain)
                 }
@@ -226,7 +245,7 @@ struct TimerChooser: View {
             HStack(spacing: 12) {
                 HStack(spacing: 6) {
                     Image(systemName: "keyboard").font(.system(size: 10.5)).foregroundStyle(Theme.faint)
-                    PlainField(text: $typed, placeholder: "minutes", font: Theme.nsFont(14.5), name: "timer-length", autofocus: true,
+                    PlainField(text: $typed, placeholder: "how long", font: Theme.nsFont(14.5), name: "timer-length", autofocus: true,
                                onSubmit: startTyped, onEscape: { model.timerChooser = nil })
                         .frame(width: 110, height: 18)
                 }
@@ -239,17 +258,21 @@ struct TimerChooser: View {
         .padding(14)
     }
 
+    /// What nothing chosen starts, with no deadline: its own length, else the usual.
+    private var usual: Double { task.duration.map(Double.init) ?? model.timers.defaultMinutes }
+
     private func start(_ minutes: Double?) {
         model.timerChooser = nil
         model.timer(task, minutes: minutes)
     }
 
-    /// What's typed, as a length ("45", "1h20", "90m"); nothing typed, the usual.
+    /// What's typed, as a length ("45", "1h20", "90m") or a time to run till ("5pm", "fri"); nothing
+    /// typed, the first choice.
     private func startTyped() {
         let text = typed.trimmingCharacters(in: .whitespaces)
         if text.isEmpty { return start(nil) }
-        guard let minutes = Ops.minutes(text).flatMap({ $0 }), minutes > 0 else { typed = ""; return }
-        start(Double(minutes))
+        guard let minutes = Ops.timerMinutes(text, weekStart: model.snap.weekStart) else { typed = ""; return }
+        start(minutes)
     }
 }
 

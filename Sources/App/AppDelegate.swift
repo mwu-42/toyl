@@ -326,6 +326,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func dueToday() { model.setDue(Day.today()) }
     @objc func dueTomorrow() { model.setDue(Day.adding(1, to: Day.today())) }
     @objc func noDate() { model.setDue(nil) }
+    @objc func postpone() { model.postpone() }
     @objc func pin() { model.togglePin() }
     @objc func someday() { model.toggleSomeday() }
     @objc func focusTimer() { model.startTimer() }
@@ -385,7 +386,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// line's start, not the task), and they need a task selected.
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         let typing = NSApp.keyWindow?.firstResponder is NSTextView
-        let needsTasks: [Selector] = [#selector(checkOff), #selector(dueToday), #selector(dueTomorrow), #selector(noDate), #selector(pin),
+        let needsTasks: [Selector] = [#selector(checkOff), #selector(dueToday), #selector(dueTomorrow), #selector(noDate), #selector(postpone), #selector(pin),
                                       #selector(someday), #selector(focusTimer), #selector(stopwatch), #selector(deleteTasks),
                                       #selector(copyForAgent), #selector(editTitle), #selector(blockOnCalendar), #selector(findTime), #selector(breakDown)]
         guard let action = item.action else { return true }
@@ -393,6 +394,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if needsTasks.contains(action) {
             if typing || model.selection.isEmpty { return false }
             if action == #selector(findTime) { return model.calendar.connected && model.selectedTask?.duration != nil }
+            if action == #selector(postpone) { return model.selection.contains { model.snap.task($0)?.isLate(at: Date()) == true } }
             if action == #selector(blockOnCalendar) { return model.selectedTask != nil }
             if action == #selector(breakDown) { return OnDevice.isAvailable && model.selectedTask != nil }
         }
@@ -465,6 +467,7 @@ enum Menus {
             item("today", #selector(AppDelegate.dueToday), "t", target: app),
             item("tomorrow", #selector(AppDelegate.dueTomorrow), "t", [.command, .option], target: app),
             item("no date", #selector(AppDelegate.noDate), target: app),
+            item("postpone", #selector(AppDelegate.postpone), target: app),
             item("pin to the top", #selector(AppDelegate.pin), "p", [.command, .shift], target: app),
             item("to ideas (put off)", #selector(AppDelegate.someday), "s", [.command, .shift], target: app),
             .separator(),

@@ -533,9 +533,9 @@ final class AppModel: ObservableObject {
         }
         // Added on the in progress page: in progress.
         if place == .inProgress, snap.task(id) != nil { toggleInProgress(id) }
-        // "/timer" in it: a timer on it straight away.
+        // "/timer" in it: a timer on it straight away (a length said in the line, "~30m", before its deadline).
         if let ask = q.timer, let task = snap.task(id) {
-            timers.start(task: task, minutes: ask.minutes.map(Double.init), stopwatch: ask.stopwatch)
+            timers.start(task: task, minutes: (ask.minutes ?? q.duration).map(Double.init), stopwatch: ask.stopwatch)
         }
         return id
     }
@@ -943,6 +943,28 @@ final class AppModel: ObservableObject {
             if day != nil { p.someday = false }
             return p
         }
+    }
+
+    /// Late ones put off: each to today, or tomorrow once its time today has gone by (its time
+    /// kept). Those that aren't late stay as they are. One undo step.
+    func postpone(_ ids: [String]? = nil) {
+        let now = Date()
+        var days: [String: String] = [:]
+        for id in ids ?? targets { if let day = snap.task(id)?.postponed(at: now) { days[id] = day } }
+        guard !days.isEmpty else { return }
+        withAnimation(.easeInOut(duration: 0.22)) {
+            store.update(Array(days.keys), "postpone") { [self] task in
+                var p = TaskPatch()
+                p.due = .some(days[task.id] ?? task.due)
+                p.target = .some(nil)
+                p.someday = false
+                letGoOfFollowing(&p, task)
+                return p
+            }
+        }
+        let to = Set(days.values)
+        let when = to.count == 1 ? " to " + Format.day(to.first!, now: now) : ""
+        banner = days.count == 1 ? "postponed" + when : "postponed \(days.count)" + when
     }
 
     func setAim(_ day: String?, for ids: [String]? = nil) {

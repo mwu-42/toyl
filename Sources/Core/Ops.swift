@@ -237,4 +237,18 @@ enum Ops {
         if let found = Quick.parse("x ~" + text, lists: []).duration { return .some(found) }
         return nil
     }
+
+    /// A timer's length as typed: minutes ("45", "1h20"), or a time to run till ("5pm", "fri 5pm",
+    /// "tomorrow"; a time already gone by today is tomorrow's). Nil if it's neither, or past.
+    static func timerMinutes(_ text: String, now: Date = Date(), weekStart: Int = 1) -> Double? {
+        let text = text.trimmingCharacters(in: .whitespaces)
+        // "1h20" is 1h20m.
+        let length = text.range(of: #"^\d+(\.\d+)?h\d+$"#, options: .regularExpression) != nil ? text + "m" : text
+        if let minutes = minutes(length).flatMap({ $0 }) { return minutes > 0 ? Double(minutes) : nil }
+        let q = Quick.parse("x " + text, lists: [], now: now, weekStart: weekStart)
+        guard q.due != nil || q.time != nil, let end = Day.moment(q.due ?? Day.today(now), q.time) else { return nil }
+        var left = end.timeIntervalSince(now)
+        if left <= 0, q.time != nil, q.due == nil || q.due == Day.today(now) { left += 86400 }
+        return left >= 60 ? left / 60 : nil
+    }
 }

@@ -238,3 +238,22 @@ When it's taken in, write `12` into `~/Oyl/.toyl-sync`.
   - If Oyl reads `toyl pull --json`, read `found` as a list and `tasks` as a list. Otherwise nothing.
 
 When it's taken in, write `13` into `~/Oyl/.toyl-sync`.
+
+## 14 · 2026-11-26 · timers run till the deadline; no time spent shown; postpone
+
+- **A countdown on a task with no length said** (`toyl timer start <task>`, `/timer` in `toyl add` or quick add,
+  MCP `start_timer` without `minutes`, the window's swipe with Return alone) now runs till the task's deadline:
+  its `due` + `time`, else the end of its `due` day, when that's between a minute and a week away. Otherwise it's
+  as before: the task's `duration`, else 25 minutes (30 in the window). A length said in the same line
+  (`~30m /timer`) still wins. Nothing new in the format: it's an ordinary countdown whose `duration` is the time
+  till the deadline.
+- **The window no longer shows time spent** on a task (the timer piece under a title, "timed" in the description).
+  `spent` and `timerLog` are still written as before.
+- **Postpone**: a late task in the window can be put off in a click. It sets `due` to today, or tomorrow once its
+  `time` today has gone by, and keeps `time`. Nothing new in the format.
+- What Oyl should do:
+  - If Oyl starts countdowns on toyl's tasks itself, it may default to the same: till the task's deadline when it's
+    within a week. Optional.
+  - If Oyl shows time spent on toyl's tasks, it may stop, to match. Optional.
+
+When it's taken in, write `14` into `~/Oyl/.toyl-sync`.

@@ -27,6 +27,22 @@ enum Format {
         return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
     }
 
+    /// A countdown in the window: as `clock` under a day, else "2d 4h" (one run till a deadline
+    /// days off).
+    static func left(_ seconds: Double) -> String {
+        guard seconds >= 86400 else { return clock(seconds) }
+        let hours = Int(seconds / 3600)
+        return hours % 24 == 0 ? "\(hours / 24)d" : "\(hours / 24)d \(hours % 24)h"
+    }
+
+    /// A timer that runs till a task's deadline: "till 5pm", "till fri 5pm", "till midnight" (a
+    /// day with no time ends then), "till fri".
+    static func till(_ task: TaskModel, now: Date = Date()) -> String? {
+        guard let due = task.due else { return nil }
+        if due == Day.today(now) { return "till " + (task.time.map(time) ?? "midnight") }
+        return "till " + day(due, now: now) + (task.time.map { " " + time($0) } ?? "")
+    }
+
     /// "today", "tomorrow", "yesterday", "fri" within the week, else "nov 30" ("nov 30, 2027"
     /// in another year).
     static func day(_ day: String, now: Date = Date()) -> String {

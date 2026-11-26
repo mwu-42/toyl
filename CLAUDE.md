@@ -113,8 +113,9 @@ It's the v3 format Oyl's to-do store reads, grown:
   hours (`calendarZoom`) about the pointer or the pinch.
 - **Swipes rubber-band** (`AppModel.rubber`): free for 200 points, then harder, never past 360. Soft (110):
   right, in progress; left, a timer (or stop the one going). Hard (240): right, in progress and a timer; left,
-  delete. A timer from a swipe asks its length first (`TimerChooser`, `AppModel.timerChooser`: 10m to 24h in a click,
-  minutes typed, a stopwatch; Return alone the usual). Rows have no timer button: the soft left swipe is it.
+  delete. A timer from a swipe asks its length first (`TimerChooser`, `AppModel.timerChooser`: till the task's
+  deadline first when it has one within the week, then 10m to 24h in a click, a length or a time typed ("45", "5pm":
+  `Ops.timerMinutes`), a stopwatch; Return alone the first). Rows have no timer button: the soft left swipe is it.
 - **The keys are the window's** (`AppModel.watchKeys`, a key watcher, not SwiftUI focus): whenever nothing's being
   typed, Return starts a new task (the caret in quick add; quick entry with the page hidden), a typed letter starts
   one, ↑ ↓ move (← → from column to column on a board), space shows the description, Escape lets go. ⌫ does nothing there (deleting is ⌘⌫, right-click › delete, or a hard left swipe). A click on a task (or ⌘E) edits its title,
@@ -185,7 +186,8 @@ It's the v3 format Oyl's to-do store reads, grown:
 - **Projects** live in a list (`list.projects: [{id, name}]`, `task.project`): big headings in a list's view
   (group by project, the default for lists), tasks in none first. **The window calls them sublists** ("new sublist",
   `/sublist`, `/project` still works); a task's own sub-items are its **subtasks** there. The file, the command line
-  and agents still say project. Moving a task to another list takes it out of its project.
+  and agents still say project. Moving a task to another list takes it out of its project. **No folder icon** on a
+  sublist anywhere (its heading, the gray line under a title).
 - **Calendar**: day, week and month (`CalendarMode`); the today button always shows; events stay clearly
   colored (past ones barely faded). Dragging an event onto a task ties them one way (`event.follows`): the
   task takes the event's day, time, length and list, and toyl never writes to that event. Events are tinted blocks;
@@ -281,6 +283,9 @@ It's the v3 format Oyl's to-do store reads, grown:
   calendar feed. Tasks carry `canvas: {id, course, url}`, `source: "canvas"`; the course picks the list (`Canvas.list(for:)`:
   the list whose course code is in the course's name, coded lists before whole names, the longest code winning).
 - **Late is quiet**: a soft red date and nothing else. No badges, red headings or red circles.
+- **Postpone** (`AppModel.postpone`, `TaskModel.postponed`): a late row shows a gray "postpone" while the pointer's on
+  it (its room always held), and the task menu has it: to today, or tomorrow once its time today has gone by, its
+  time kept. Today's "late" heading has "tidy up" for all of them at once.
 - **Sublists, not steps**: a task's sub-items (`subtasks` in the file) are its sublist, always shown under it in
   the list. Setup instructions are indented sublists too, never numbered steps. Their circles take the task's
   colors (its ring and its sublist's fill), in the row and in the description.
@@ -299,7 +304,12 @@ It's the v3 format Oyl's to-do store reads, grown:
 - **No priorities.** What's pressing is what's due. Pins are the only way to lift something.
 - **No aims, no "takes"**: "by fri" is when it's due. A length from quick add (`~30m`) only sets the task's
   timer and calendar length; it isn't shown or edited. (`target` and `duration` stay in the file for Oyl and agents.)
-- **Timer lengths**: 10m, 30m, 1h, 6h, 24h (`TimerEngine.presets`); 30m by default.
+  **No time spent shown**: a timer isn't a count of the work done (`spent` and `timerLog` stay in the file; the
+  timers page still lists what was timed today).
+- **Timer lengths**: 10m, 30m, 1h, 6h, 24h (`TimerEngine.presets`); 30m by default. **Timers are deadlines**: one on
+  a task with no length said runs till it's due (`TaskModel.untilDeadline`: its time, else the end of its day, within
+  a week), then its own length, then the usual; a length said in the same line (`~30m /timer`) wins. Long ones show
+  as "2d 4h" (`Format.left`).
 - **Links in notes are cards** (`Links.swift`: LinkPresentation for the title and icon).
 - **Every list's heading shows in all**, empty or not, with a + to add straight into it.
 - **Google Calendar, never Apple's.** Everything written follows CALENDAR.md:

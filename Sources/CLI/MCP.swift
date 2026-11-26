@@ -205,7 +205,7 @@ enum Tools {
             tool("list_tags", "list tags", "Every tag on an open task, most used first.", object([:]), readOnly: true, idempotent: true),
             tool("get_agenda", "agenda", "Day by day from today: tasks due or aimed for each day, and calendar events (Google calendars included, as the app last read them).",
                  object(["days": ["type": "integer", "description": "how many days (default 7)"]]), readOnly: true, idempotent: true),
-            tool("start_timer", "start a timer", "Starts a countdown (a focus session; default the task's duration or 25 minutes) or a stopwatch, on a task or on its own. Time on a task adds up on it.",
+            tool("start_timer", "start a timer", "Starts a countdown or a stopwatch, on a task or on its own. With no minutes, a countdown on a task runs till its deadline (its due time, else the end of its due day) when that's within a week, else for the task's duration, else 25 minutes.",
                  object(["task": string("task id or title"), "label": string("a name, for a timer not on a task"),
                          "minutes": ["type": "number", "description": "length of a countdown"], "stopwatch": bool("count up instead")])),
             tool("stop_timer", "stop a timer", "Stops a timer (by timer id or task), or the latest one; its time goes on its task.",

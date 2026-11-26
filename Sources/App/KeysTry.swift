@@ -471,6 +471,32 @@ enum KeysTry {
             } else {
                 check("…its minutes field", false, "no field")
             }
+            // A task with a deadline: Return alone in the chooser runs a timer till then.
+            let tomorrow = Day.adding(1, to: Day.today())
+            let due = model.store.add({ var x = TaskDraft(title: "hand in"); x.listId = ListModel.inbox; x.due = tomorrow; x.time = "17:00"; return x }())
+            model.timerChooser = due
+            spin(0.5)
+            if let length = field("timer-length") {
+                length.takeKeys()
+                enter()
+                spin(0.4)
+                let made = model.timers.timer(for: due)
+                let left = model.snap.task(due)?.untilDeadline() ?? 0
+                check("…with a deadline, Return alone runs till it", made != nil && left > 0
+                      && abs((made.map { $0.remaining(at: Date()) } ?? 0) - left) < 90, "\(String(describing: made)) \(left)")
+            } else {
+                check("…the chooser for one with a deadline", false, "no field")
+            }
+            // Late: postponed to today (or tomorrow, once its time today's gone by), its time kept.
+            let yesterday = Day.adding(-1, to: Day.today())
+            let late = model.store.add({ var x = TaskDraft(title: "overdue"); x.listId = ListModel.inbox; x.due = yesterday; return x }())
+            let lateAt = model.store.add({ var x = TaskDraft(title: "overdue at one"); x.listId = ListModel.inbox; x.due = yesterday; x.time = "00:00"; return x }())
+            model.postpone([late, lateAt, due])
+            spin(0.4)
+            check("postpone takes late ones to today (or tomorrow), leaving the rest",
+                  model.snap.task(late)?.due == Day.today() && model.snap.task(lateAt)?.due == Day.adding(1, to: Day.today())
+                  && model.snap.task(lateAt)?.time == "00:00" && model.snap.task(due)?.due == tomorrow,
+                  "\(String(describing: model.snap.task(late)?.due)) \(String(describing: model.snap.task(lateAt)?.due))")
             for timer in model.timers.timers { model.timers.stop(timer.id) }
             window.orderOut(nil)
         }
@@ -502,13 +528,20 @@ enum KeysTry {
             }
             guard let pointA = titlePoint(a), let pointB = titlePoint(b) else { return check("a sublist's task: its title to click", false) }
             orderIn()
-            func click(at point: NSPoint) {
-                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                    if let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                                      windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
-                        window.sendEvent(event)
-                    }
+            // (The mouse's let go of first, waiting in the queue: a text field that takes the press
+            // follows the mouse till it's let go. Taken by nothing, it's sent after.)
+            func mousePress(_ point: NSPoint, _ count: Int, to send: (NSEvent) -> Void) {
+                func mouse(_ type: NSEvent.EventType) -> NSEvent? {
+                    NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                       windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: 1)
                 }
+                guard let down = mouse(.leftMouseDown), let up = mouse(.leftMouseUp) else { return }
+                NSApp.postEvent(up, atStart: false)
+                send(down)
+                if let waiting = NSApp.nextEvent(matching: .leftMouseUp, until: Date(), inMode: .default, dequeue: true) { send(waiting) }
+            }
+            func click(at point: NSPoint) {
+                mousePress(point, 1) { window.sendEvent($0) }
                 spin(0.5)
             }
             click(at: pointA)
@@ -542,12 +575,9 @@ enum KeysTry {
                 model.watchKeys(in: window) {}
                 // (Off screen nothing's hovered: as the pointer over it would say.)
                 model.hoveredTask = a
-                for (count, type) in [(1, NSEvent.EventType.leftMouseDown), (1, .leftMouseUp), (2, .leftMouseDown), (2, .leftMouseUp)] {
-                    if let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                                      windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: 1) {
-                        NSApp.sendEvent(event)
-                    }
-                    spin(0.15)
+                for count in [1, 2] {
+                    mousePress(point, count) { NSApp.sendEvent($0) }
+                    spin(0.3)
                 }
                 spin(0.4)
                 check("a double-click on a task, the calendar open: its day shows there", model.shownDay == day && model.editing == nil,
@@ -562,9 +592,9 @@ enum KeysTry {
                     NSEvent.mouseEvent(with: type, location: word, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: 1)
                 }
-                for (count, type) in [(1, NSEvent.EventType.leftMouseDown), (1, .leftMouseUp), (2, .leftMouseDown), (2, .leftMouseUp)] {
-                    if let event = mouse(type, count) { NSApp.sendEvent(event) }
-                    spin(0.15)
+                for count in [1, 2] {
+                    mousePress(word, count) { NSApp.sendEvent($0) }
+                    spin(0.3)
                 }
                 spin(0.4)
                 check("a double-click in a title being typed: the calendar stays, the title stays open", model.shownDay == Day.today() && model.editing == a,
@@ -1231,8 +1261,8 @@ enum KeysTry {
             let shut = group.map { model.isFolded($0) } ?? false
             check("…a single click on the name folds it, adding nothing", shut && model.addingTo == nil,
                   "\(shut) \(String(describing: model.addingTo))")
-            // The › that shows before the folder (where the folder was, the name pushed along).
-            click(1, at: NSPoint(x: name.x - 25, y: name.y))
+            // The › that shows before the name (where the name began, the name pushed along).
+            click(1, at: NSPoint(x: name.x - 3, y: name.y))
             spin(0.6)
             check("…a click on its › opens it again, adding nothing", group.map { !model.isFolded($0) } ?? false && model.addingTo == nil,
                   "\(model.folded) \(String(describing: model.addingTo))")

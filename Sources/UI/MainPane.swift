@@ -446,7 +446,7 @@ struct TaskListView: View {
                     }
                     if groups.allSatisfy({ $0.tasks.isEmpty }), !groups.contains(where: { $0.big && !$0.underList }) { EmptyPlace(model: model) }
                     if let list = listShown {
-                        Quiet(label: "new sublist", symbol: "folder.badge.plus", size: 13.5) { model.newProject(in: list) }
+                        Quiet(label: "new sublist", symbol: "plus", size: 13.5) { model.newProject(in: list) }
                             .padding(.horizontal, 12)
                             .padding(.top, 24)
                     }
@@ -532,9 +532,6 @@ struct GroupHeading: View {
                     .onTapGesture { model.fold(group) }
                     .help("open")
                     .transition(.opacity)
-            }
-            if group.big {
-                Image(systemName: "folder").font(.system(size: sub ? 11.5 : inner ? 12 : 14)).foregroundStyle(sublistColor ?? Theme.accent)
             }
             Text(group.title.map(model.display) ?? "")
                 .font(Theme.font(size, bold: true))
@@ -631,12 +628,6 @@ struct GroupHeading: View {
         } else if let list = headsList, let name = model.snap.list(list)?.name {
             RenameField(name: name, font: Theme.nsFont(column ? 15.5 : 15, bold: true)) { model.renameList(list, to: $0) } done: { renaming = false }
         }
-    }
-
-    /// The faint color its sublist fills its tasks' circles with.
-    private var sublistColor: Color? {
-        guard let list = group.listId, let project = group.projectId else { return nil }
-        return model.snap.list(list)?.fill(of: project).map { Theme.color(hex: $0) }
     }
 
     /// What can go inside it: a sublist onto a sublist (not one already inside one, nor itself); a

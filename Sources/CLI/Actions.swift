@@ -137,7 +137,7 @@ enum Actions {
             _ = doc.addTask(draft, id: id, now: now)
         }
         guard let task = saved.task(id) else { throw Ops.Failure("couldn't add it") }
-        if let timer { _ = try startTimer(task: id, label: nil, minutes: timer.minutes.map(Double.init), stopwatch: timer.stopwatch) }
+        if let timer { _ = try startTimer(task: id, label: nil, minutes: (timer.minutes ?? draft.duration).map(Double.init), stopwatch: timer.stopwatch) }
         return task
     }
 
@@ -288,7 +288,8 @@ enum Actions {
         let snap = try snapshot()
         var task: TaskModel?
         if let ref, !ref.isEmpty { task = try Ops.task(ref, in: snap) }
-        let length = (minutes ?? task?.duration.map(Double.init) ?? 25) * 60
+        // No length said: till its deadline (within the week), else its own length, else 25 minutes.
+        let length = minutes.map { $0 * 60 } ?? task?.untilDeadline() ?? (task?.duration.map(Double.init) ?? 25) * 60
         guard stopwatch || length > 0 else { throw Ops.Failure("a timer needs a length") }
         let timer = TimerModel(label: label ?? task?.title ?? "timer", taskId: task?.id, kind: stopwatch ? .stopwatch : .countdown,
                                duration: stopwatch ? 0 : min(length, 7 * 86400), pin: !stopwatch)

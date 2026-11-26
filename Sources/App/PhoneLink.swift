@@ -404,7 +404,7 @@ final class PhoneLink: ObservableObject {
             }
             let id = model.store.add(draft)
             if let ask = q.timer, let made = model.snap.task(id) {
-                model.timers.start(task: made, minutes: ask.minutes.map(Double.init), stopwatch: ask.stopwatch)
+                model.timers.start(task: made, minutes: (ask.minutes ?? q.duration).map(Double.init), stopwatch: ask.stopwatch)
             }
             if let made = model.snap.task(id) {
                 added = phoneTask(made, snap: model.snap, now: now, running: Set(model.timers.timers.compactMap(\.taskId)))

@@ -61,10 +61,11 @@ struct TaskDetail: View {
     /// One tap each.
     private var timerLengths: [Int] { TimerEngine.presets }
 
+    /// A length ("45", "1h20") or a time to run till ("5pm", "fri").
     private func startTyped() {
-        guard let minutes = Ops.minutes(timerText).flatMap({ $0 }), minutes > 0 else { return }
+        guard let minutes = Ops.timerMinutes(timerText, weekStart: model.snap.weekStart) else { return }
         timerText = ""
-        model.timer(task, minutes: Double(minutes))
+        model.timer(task, minutes: minutes)
     }
 
     var body: some View {
@@ -243,7 +244,7 @@ struct TaskDetail: View {
 
     /// Its project, in its list: one to pick, none, or a new one.
     private func projectRow(_ list: ListModel) -> some View {
-        DetailRow(label: "sublist", icon: "folder") {
+        DetailRow(label: "sublist", icon: "list.bullet.indent") {
             Menu {
                 Button("none") { model.setProject(nil, list: list.id, for: [task.id]) }
                 ForEach(list.projects) { project in Button(model.display(project.name)) { model.setProject(project.id, list: list.id, for: [task.id]) } }
@@ -329,7 +330,7 @@ struct TaskDetail: View {
                 Label("subtasks", systemImage: "list.bullet.indent").font(Theme.font(13.5)).foregroundStyle(Theme.faint)
                 Spacer()
                 if !task.subtasks.isEmpty, !task.isIdea {
-                    Quiet(label: "make it a sublist", symbol: "folder.badge.plus", size: 12.5) { model.makeProject(from: task.id) }
+                    Quiet(label: "make it a sublist", symbol: "list.bullet.indent", size: 12.5) { model.makeProject(from: task.id) }
                         .help("each subtask becomes a task in a sublist named “\(task.title)”")
                 }
             }
@@ -406,7 +407,7 @@ struct TaskDetail: View {
                 HStack(spacing: 10) {
                     if running.kind == .countdown {
                         Ring(fraction: running.fractionLeft(at: now), size: 26, line: 2.5, color: running.isRunning ? Theme.accent : Theme.faint)
-                        Text(Format.clock(running.remaining(at: now))).font(Theme.font(24).monospacedDigit())
+                        Text(Format.left(running.remaining(at: now))).font(Theme.font(24).monospacedDigit())
                     } else {
                         Image(systemName: "stopwatch").foregroundStyle(Theme.secondary)
                         Text(Format.clock(running.worked(at: now), roundingUp: false)).font(Theme.font(24).monospacedDigit())
@@ -418,26 +419,32 @@ struct TaskDetail: View {
                 }
             } else if !task.done {
                 Label("timer", systemImage: "timer").font(Theme.font(13.5)).foregroundStyle(Theme.faint)
+                // Till it's due, first (a week away at most).
+                if task.untilDeadline(at: now) != nil, let till = Format.till(task, now: now) {
+                    Button { model.timer(task) } label: {
+                        Label(till, systemImage: "flag").font(Theme.font(14)).foregroundStyle(Theme.ink)
+                            .padding(.horizontal, 10).padding(.vertical, 3)
+                            .background(Capsule().fill(Theme.selectionFocused))
+                    }
+                    .buttonStyle(.plain)
+                    .help("runs out when it's due")
+                }
                 FlowRow(timerLengths) { minutes in
                     Button { model.timer(task, minutes: Double(minutes)) } label: {
                         Text(Format.minutes(minutes)).font(Theme.font(14)).foregroundStyle(Theme.ink)
                             .padding(.horizontal, 9).padding(.vertical, 3)
-                            .background(Capsule().fill(minutes == task.duration ? Theme.selectionFocused : Theme.field))
+                            .background(Capsule().fill(minutes == task.duration && task.untilDeadline(at: now) == nil ? Theme.selectionFocused : Theme.field))
                     }
                     .buttonStyle(.plain)
                 }
                 HStack(spacing: 14) {
                     HStack(spacing: 6) {
                         Image(systemName: "keyboard").font(.system(size: 10.5)).foregroundStyle(Theme.faint)
-                        PlainField(text: $timerText, placeholder: "minutes", font: Theme.nsFont(14.5), onSubmit: startTyped)
+                        PlainField(text: $timerText, placeholder: "how long", font: Theme.nsFont(14.5), onSubmit: startTyped)
                             .frame(width: 110, height: 18)
                     }
                     Quiet(label: "stopwatch", symbol: "stopwatch") { model.timer(task, stopwatch: true) }
                 }
-            }
-            if task.spent > 0 {
-                Label(Format.spent(task.spent) + " timed" + (task.duration.map { " of ~" + Format.minutes($0) } ?? ""), systemImage: "clock.arrow.circlepath")
-                    .font(Theme.meta).foregroundStyle(Theme.secondary)
             }
         }
     }

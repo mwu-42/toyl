@@ -25,7 +25,7 @@ struct KanbanBoard: View {
                             .transition(.opacity)
                     }
                     if let list = listShown {
-                        Quiet(label: "new sublist", symbol: "folder.badge.plus", size: 14) { model.newProject(in: list) }
+                        Quiet(label: "new sublist", symbol: "plus", size: 14) { model.newProject(in: list) }
                             .padding(.horizontal, 12)
                             .padding(.top, 6)
                             .frame(width: 160, alignment: .leading)

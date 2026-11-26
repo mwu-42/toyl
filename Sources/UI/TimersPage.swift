@@ -23,7 +23,7 @@ struct TimersPage: View {
                 .padding(.vertical, 9)
                 .background(RoundedRectangle(cornerRadius: 9).fill(Theme.field))
                 if let match = matchingTask {
-                    Text("on “\(model.display(match.title))”, its time adding up there").font(Theme.meta).foregroundStyle(Theme.secondary)
+                    Text("on “\(model.display(match.title))”").font(Theme.meta).foregroundStyle(Theme.secondary)
                 }
                 if model.timers.timers.isEmpty {
                     Text("nothing going").font(Theme.font(17)).foregroundStyle(Theme.faint).padding(.top, 6)
@@ -97,7 +97,7 @@ struct BigTimer: View {
                 }
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(timer.kind == .countdown ? Format.clock(timer.remaining(at: now)) : Format.clock(timer.worked(at: now), roundingUp: false))
+                Text(timer.kind == .countdown ? Format.left(timer.remaining(at: now)) : Format.clock(timer.worked(at: now), roundingUp: false))
                     .font(Theme.font(30).monospacedDigit())
                     .foregroundStyle(timer.isRunning ? Theme.ink : Theme.secondary)
                 HStack(spacing: 6) {

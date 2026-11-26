@@ -165,7 +165,7 @@ struct ListDetail: View {
 
     /// Each sublist (those inside one set in), its color a click away, and a new one.
     private var sublists: some View {
-        DetailRow(label: "sublists", icon: "folder") {
+        DetailRow(label: "sublists", icon: "list.bullet.indent") {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(list.projectTree, id: \.project.id) { item in
                     HStack(spacing: 7) {
@@ -192,7 +192,7 @@ struct ListDetail: View {
                     }
                     .padding(.leading, item.depth == 2 ? 18 : 0)
                 }
-                Quiet(label: "new sublist", symbol: "folder.badge.plus", size: 13.5) { model.newProject(in: list.id) }
+                Quiet(label: "new sublist", symbol: "plus", size: 13.5) { model.newProject(in: list.id) }
             }
         }
     }

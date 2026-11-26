@@ -288,6 +288,23 @@ struct TaskModel: Identifiable, Equatable, Hashable {
     /// Past its deadline.
     func isLate(at now: Date) -> Bool { !done && (dueDate.map { $0 < now } ?? false) }
 
+    /// How long till its deadline (its day's time, else the end of its day), for a timer that runs
+    /// out then: only while it's ahead, and a week away at most (as long as a timer goes).
+    func untilDeadline(at now: Date = Date()) -> Double? {
+        guard !done, let deadline = dueDate else { return nil }
+        let left = deadline.timeIntervalSince(now)
+        return left >= 60 && left <= 7 * 86400 ? left : nil
+    }
+
+    /// Where a late one goes when it's put off: today, or tomorrow once its time today has gone
+    /// by (its time kept). Nil when it isn't late.
+    func postponed(at now: Date = Date()) -> String? {
+        guard isLate(at: now) else { return nil }
+        let today = Day.today(now)
+        if time != nil, let moment = Day.moment(today, time), moment <= now { return Day.adding(1, to: today) }
+        return today
+    }
+
     /// Past the day it was aimed at.
     func hasSlipped(at now: Date) -> Bool {
         guard !done, let target else { return false }
