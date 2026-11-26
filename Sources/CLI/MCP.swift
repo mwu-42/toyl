@@ -265,6 +265,12 @@ enum Tools {
             tool("duplicate_task", "duplicate a task",
                  "Makes a copy of a task just under it in its list (as the window's duplicate): its title, day, list, sublist, tags, notes and subtasks (unticked ids of its own), without its calendar event, email or Canvas link, time spent, or place in a repeat.",
                  object(["task_id": string("the task's id (or its title)")], required: ["task_id"]), idempotent: false),
+            tool("list_backups", "list the backups",
+                 "The copies of the whole list kept on the Mac, the latest first: toyl.backup.json (the file before the last save but one, at most ten minutes old), one an hour for two days (hours/...), one a day for a month, and before-restore (the list just before the last restore). Each with its number, name, when it was the list, and how many tasks were still to do then.",
+                 object([:]), readOnly: true),
+            tool("restore_backup", "restore a backup",
+                 "Puts the whole list back as it was in one of the backups (by its number from list_backups, 1 the latest, or its name). Everything since is replaced, so ask the user first. The list just before is kept as the backup \"before-restore\", so restoring that takes it back.",
+                 object(["backup": string("the backup's number or name, from list_backups")], required: ["backup"]), destructive: true, idempotent: false),
             tool("pull_class_tasks", "pull class tasks from the calendar",
                  "Reads the owner's Google Calendar for the coming days, keeps the events that name a course list by its code (\"cs 106b\"), and asks the claude command line on the Mac what needs doing in them (problem sets, readings, papers, exams). Each becomes a task in its course's list, once: what was pulled before, or is already there by title, isn't added again.",
                  object(["days": ["type": "integer", "description": "how many days ahead to look (21 if not given)"],
@@ -522,6 +528,13 @@ enum Tools {
             guard let ref = (a["task_id"] as? String).flatMap({ $0.isEmpty ? nil : $0 }) else { throw Ops.Failure("which task?") }
             let copy = try Actions.duplicate(ref)
             return ["task": Ops.json(copy, in: try Actions.snapshot())]
+        case "list_backups":
+            return ["backups": Actions.backups()]
+        case "restore_backup":
+            let which = (a["backup"] as? String) ?? (a["backup"] as? NSNumber).map { "\($0.intValue)" } ?? ""
+            guard !which.isEmpty else { throw Ops.Failure("which backup? list_backups lists them") }
+            let (copy, snap) = try Actions.restore(which)
+            return ["restored": copy.name, "when": ISO8601DateFormatter().string(from: copy.when), "to_do": snap.tasks.filter { !$0.done }.count]
         case "pull_class_tasks":
             let dry = a["dry_run"] as? Bool ?? false
             let outcome = try Actions.pullClasses(days: (a["days"] as? NSNumber)?.intValue ?? 21, apply: !dry)

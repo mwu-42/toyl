@@ -469,3 +469,22 @@ final class ActionItem: NSMenuItem {
 /// SwiftUI's `@State`, by its type: in the macOS 26 SDK the attribute is a macro whose plugin
 /// only ships with Xcode, and toyl's built with the command line tools alone (as Oyl is).
 typealias Local<Value> = SwiftUI.State<Value>
+
+/// Rows down a scroll view, all made at once unless there are a great many. SwiftUI's lazy stack
+/// (macOS 26) can get stuck placing its rows round and round, never done, and the window freezes
+/// (a pointer resting on it, an app reading the screen, a row sliding in is enough), so only a
+/// long list (done, after a year or so) is lazy.
+struct Rows<Content: View>: View {
+    var spacing: CGFloat = 0
+    /// How many rows (and headings) there are.
+    let count: Int
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if count >= 300 {
+            LazyVStack(alignment: .leading, spacing: spacing, content: content)
+        } else {
+            VStack(alignment: .leading, spacing: spacing, content: content)
+        }
+    }
+}

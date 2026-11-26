@@ -92,6 +92,12 @@ enum AgentDocs {
         what needs doing in them. Each thing comes in once as a task in its course's list, `source: "calendar"`. \
         `classes.json` keeps when it last ran and what came in; once run by hand, the app runs it weekly.
 
+        ## Backups
+
+        Backups of the whole list are kept on the Mac: one an hour for two days, one a day for a month. `list_backups` \
+        (or `toyl backups`) lists them; `restore_backup` (or `toyl restore <n|name>`) puts the list back as it was in \
+        one, replacing everything since, so only when the owner asks. The list just before is kept as "before-restore".
+
         ## The journal
 
         The owner keeps a journal in toyl: a few words for a day, each with how much it matters (0, the usual, to 3). \

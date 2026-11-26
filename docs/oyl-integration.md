@@ -86,7 +86,7 @@ Everything is in `~/Library/Application Support/toyl/`. `TOYL_HOME` overrides th
 | `calendar-rules.json`, `CALENDAR.md`, `AGENTS.md` | read only |
 | `mail.json` | not touch: which inboxes toyl reads, and which messages it has judged |
 | `canvas.json`, `classes.json`, `.classes.lock` | not touch: Canvas's settings, and the class pull's (when it last ran and tried, what came in; the lock held while one runs) |
-| `toyl.backup.json`, `backups/` | leave alone, apart from the ten-minute backup rule when you save |
+| `toyl.backup.json`, `backups/` (a copy a day, 30 days), `backups/hours/` (a copy an hour, 48), `backups/before-restore.json` | leave alone, apart from the ten-minute backup rule when you save |
 
 **Writing `toyl.json`:**
 - `flock(LOCK_EX)` on the folder (open the folder `O_RDONLY`).

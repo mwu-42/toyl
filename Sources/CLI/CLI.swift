@@ -7,7 +7,7 @@ enum CLI {
         "help", "today", "inbox", "upcoming", "anytime", "all", "someday", "logbook", "ideas", "progress", "ls", "list", "search", "show",
         "add", "idea", "done", "undo", "undone", "rm", "delete", "edit", "lists", "tags", "new-list", "agenda", "overview",
         "timer", "timers", "autosort", "md", "json", "path", "agents", "open", "mcp", "version", "connect", "google", "cal", "mail", "merge", "canvas", "project", "projects",
-        "duplicate", "journal", "pull",
+        "duplicate", "journal", "pull", "backups", "restore",
         // Taken out: said so, rather than quick-added as a task (or the app opened).
         "watch",
         "--help", "-h", "--version",
@@ -82,6 +82,21 @@ enum CLI {
                     print(made.said)
                     if !made.pulled.many, let link = made.pulled.found.first?.link { print("  " + link) }
                 }
+            case "backups":
+                let copies = Actions.backups()
+                let lines = copies.map { info -> String in
+                    let n = info["n"] as? Int ?? 0, said = info["said"] as? String ?? "", name = info["name"] as? String ?? ""
+                    let left = (info["toDo"] as? Int).map { "\($0) to do" } ?? "can't be read"
+                    return "\(n).".padding(toLength: 4, withPad: " ", startingAt: 0) + said.padding(toLength: 18, withPad: " ", startingAt: 0)
+                        + left.padding(toLength: 14, withPad: " ", startingAt: 0) + name
+                }
+                out(["backups": copies], args, text: copies.isEmpty ? "no backups yet" : lines.joined(separator: "\n"))
+            case "restore":
+                guard let which = args.positional.first else { throw Ops.Failure("which backup? toyl backups lists them (toyl restore 1, the latest)") }
+                let (copy, snap) = try Actions.restore(which)
+                let left = snap.tasks.filter { !$0.done }.count
+                out(["restored": copy.name, "when": ISO8601DateFormatter().string(from: copy.when), "toDo": left], args,
+                    text: "restored the list from \(copy.said()) (\(left) to do). the list before is kept: toyl restore before-restore")
             case "duplicate":
                 let copy = try Actions.duplicate(args.positional.joined(separator: " "))
                 if args.has("json") { print(Ops.text(["task": Ops.json(copy, in: try Actions.snapshot())])) } else {
@@ -822,6 +837,7 @@ enum CLI {
           toyl project fold <list> <into> [--under <sublist>]   a whole list into another, as a sublist
           toyl canvas [pull [--dry-run]|token <t>|feed <address>|site <canvas.school.edu>|on|off|forget]
           toyl ls <filter>             e.g. toyl ls "#school due:week", toyl ls essay is:all
+          toyl backups                 the copies kept (an hour's, a day's) · toyl restore <n|name>   the list put back as it was
           toyl show <id|title>
           toyl add <text>              e.g. toyl add "essay draft fri 5pm #cs ~2h /timer 25m"
               --list L --section S --tag t --due D --time T --aim A --notes N

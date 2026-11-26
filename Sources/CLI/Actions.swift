@@ -661,6 +661,28 @@ extension Actions {
         return made
     }
 
+    // MARK: - backups
+
+    /// The copies kept, the latest first, each with when it was and what was still to do then.
+    static func backups() -> [[String: Any]] {
+        Backups.all(in: disk.folder).enumerated().map { index, copy in
+            var info: [String: Any] = ["n": index + 1, "name": copy.name, "when": ISO8601DateFormatter().string(from: copy.when),
+                                       "said": copy.said(), "path": copy.url.path]
+            if let left = Backups.toDo(copy) { info["toDo"] = left }
+            return info
+        }
+    }
+
+    /// The whole list put back as it was in a copy (by its name or number, "latest" the last one).
+    /// The list as it was just before goes to backups/before-restore.json, so this can be taken back.
+    static func restore(_ which: String) throws -> (copy: Backups.Copy, snap: Snapshot) {
+        guard let copy = Backups.find(which, in: disk.folder) else { throw Ops.Failure("no backup called “\(which)”: toyl backups lists them") }
+        guard let doc = Backups.read(copy) else { throw Ops.Failure("\(copy.name) can't be read") }
+        Backups.keepCurrent(disk)
+        let snap = try save { $0 = doc }
+        return (copy, snap)
+    }
+
     static func pullClasses(days: Int = 21, apply: Bool) throws -> ClassPull.Outcome {
         guard GoogleAuth.isConnected else { throw Ops.Failure("google calendar isn't connected: toyl google connect") }
         guard ClassPull.begin() else { throw Ops.Failure("a class pull is going already") }

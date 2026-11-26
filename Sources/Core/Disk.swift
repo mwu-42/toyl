@@ -109,7 +109,8 @@ final class Disk: @unchecked Sendable {
     func sync() -> Outcome { save { _ in } }
 
     /// Replaced whole. The old file goes to toyl.backup.json at most every ten minutes (as Oyl
-    /// keeps tod's), and the first save of each day keeps a copy in backups/, a fortnight's worth.
+    /// keeps tod's); the first save of each hour keeps a copy in backups/hours/ (two days' worth),
+    /// and the first of each day one in backups/ (a month's). See `Backups`.
     private func write(_ body: Data, replacing old: Data?) throws {
         let files = FileManager.default
         if let old {
@@ -117,16 +118,26 @@ final class Disk: @unchecked Sendable {
             if backedUp.map({ Date().timeIntervalSince($0) > 600 }) ?? true {
                 try? old.write(to: backup, options: .atomic)
             }
-            let today = backups.appendingPathComponent("toyl-\(Day.today()).json")
-            if !files.fileExists(atPath: today.path) {
-                try? files.createDirectory(at: backups, withIntermediateDirectories: true)
-                try? old.write(to: today, options: .atomic)
-                let kept = ((try? files.contentsOfDirectory(atPath: backups.path)) ?? [])
-                    .filter { $0.hasPrefix("toyl-") && $0.hasSuffix(".json") }.sorted()
-                for name in kept.dropLast(14) { try? files.removeItem(at: backups.appendingPathComponent(name)) }
-            }
+            let now = Date()
+            keep(old, as: "toyl-\(Day.today(now)).json", in: backups, last: Backups.days)
+            let hour = String(format: "%02d", Calendar.current.component(.hour, from: now))
+            keep(old, as: "toyl-\(Day.today(now))-\(hour).json", in: hours, last: Backups.hours)
         }
         try body.write(to: file, options: .atomic)
+    }
+
+    var hours: URL { backups.appendingPathComponent("hours", isDirectory: true) }
+
+    /// A copy under this name, if there isn't one yet, and only the last few kept.
+    private func keep(_ old: Data, as name: String, in place: URL, last count: Int) {
+        let files = FileManager.default
+        let copy = place.appendingPathComponent(name)
+        guard !files.fileExists(atPath: copy.path) else { return }
+        try? files.createDirectory(at: place, withIntermediateDirectories: true)
+        try? old.write(to: copy, options: .atomic)
+        let kept = ((try? files.contentsOfDirectory(atPath: place.path)) ?? [])
+            .filter { $0.hasPrefix("toyl-") && $0.hasSuffix(".json") }.sorted()
+        for name in kept.dropLast(count) { try? files.removeItem(at: place.appendingPathComponent(name)) }
     }
 
     static let unreadable = "toyl.json can't be read: it isn't valid json. fix it, or put toyl.backup.json back in its place"

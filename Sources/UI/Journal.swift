@@ -79,7 +79,7 @@ struct JournalPage: View {
         let shown = model.journalShown
         let days = Dictionary(grouping: shown, by: \.day)
         return ScrollView {
-            LazyVStack(alignment: .leading, spacing: 7) {
+            Rows(spacing: 7, count: shown.count + days.count) {
                 if let picked = model.journalDay {
                     HStack(spacing: 10) {
                         Text(Format.longDay(picked)).font(Theme.font(14, bold: true))

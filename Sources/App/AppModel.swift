@@ -540,6 +540,19 @@ final class AppModel: ObservableObject {
         return id
     }
 
+    // MARK: - backups
+
+    /// The whole list put back as it was in a backup: one step, so ⌘Z takes it back (and the list
+    /// as it was is kept as "before the last restore" too).
+    func restore(_ copy: Backups.Copy) {
+        guard let doc = Backups.read(copy) else { banner = "that backup can't be read"; return }
+        Backups.keepCurrent(store.disk)
+        selection = []
+        editing = nil
+        store.change("restore") { $0 = doc }
+        banner = "restored the list from " + copy.said()
+    }
+
     // MARK: - making something else (a slash word at the start of quick add)
 
     /// Where a new project goes when no list's named: the + line's list, else the list you're in,

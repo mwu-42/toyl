@@ -418,7 +418,7 @@ struct TaskListView: View {
         let today = Day.today(now)
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
+                Rows(count: groups.reduce(0) { $0 + 1 + $1.tasks.count }) {
                     if model.place == .today, model.calendar.showEvents {
                         EventsStrip(events: model.calendar.events(on: today), now: now)
                     }

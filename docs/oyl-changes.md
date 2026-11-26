@@ -257,3 +257,19 @@ When it's taken in, write `13` into `~/Oyl/.toyl-sync`.
   - If Oyl shows time spent on toyl's tasks, it may stop, to match. Optional.
 
 When it's taken in, write `14` into `~/Oyl/.toyl-sync`.
+
+## 15 · 2026-11-26 · more backups in the folder; restore; toyl reopens itself after a freeze
+
+- **Backups**: besides `toyl.backup.json` (unchanged) and a copy a day in `backups/` (now kept for 30 days, was 14),
+  the first save of each hour now keeps a copy in `backups/hours/toyl-YYYY-MM-DD-HH.json` (the last 48 kept).
+  Restoring writes the list as it was just before to `backups/before-restore.json`.
+- **Restore**: `toyl backups` lists the copies (`--json`: `{backups: [{n, name, when, said, path, toDo}]}`), and
+  `toyl restore <n|name>` puts the whole list back as it was in one (an ordinary save, under the folder lock). MCP:
+  `list_backups`, `restore_backup`.
+- **A frozen window reopens itself**: if the app's main thread doesn't answer for 15 seconds, toyl writes what it
+  was stuck on to `~/Library/Logs/toyl/freeze-….txt`, lets the save in hand finish, quits, and opens again (twice in
+  ten minutes at most). Its process id changes then, as after any relaunch.
+- What Oyl should do:
+  - Leave `backups/hours/` and `backups/before-restore.json` alone, as it does `backups/`. Nothing else.
+
+When it's taken in, write `15` into `~/Oyl/.toyl-sync`.

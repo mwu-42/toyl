@@ -25,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var hotKey: HotKey?
     private var waiting: [URL] = []
     private var roomWatch: AnyCancellable?
+    private var hangWatch: HangWatch?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         // Always on paper: the cream doesn't turn dark.
@@ -43,6 +44,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         hotKey = HotKey(keyCode: kVK_ANSI_X, modifiers: cmdKey | optionKey, id: 1) { [weak self] in self?.showQuickEntry() }
         handle(waiting)
         waiting = []
+        // A freeze doesn't hold up your work: toyl opens again (the real list's window only).
+        if Paths.isReal {
+            hangWatch = HangWatch(disk: store.disk)
+            hangWatch?.start()
+        }
+        let reopened = (Paths.defaults.array(forKey: HangWatch.reopenedKey) as? [Double])?.last ?? 0
+        if Date().timeIntervalSince1970 - reopened < 120 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.model.banner = "toyl froze, and opened again" }
+        }
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -417,6 +427,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 }
 
+/// file › restore a backup: the copies kept (the latest first, each with what was still to do
+/// then), filled each time it opens. Picking one puts the whole list back as it was (⌘Z takes it back).
+@MainActor
+final class BackupsMenu: NSObject, NSMenuDelegate {
+    static let shared = BackupsMenu()
+    private weak var app: AppDelegate?
+
+    func made(_ app: AppDelegate) -> NSMenu {
+        self.app = app
+        let menu = NSMenu(title: "restore a backup")
+        menu.delegate = self
+        return menu
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let font = Theme.nsFont(14)
+        let copies = Backups.all().prefix(16)
+        if copies.isEmpty { menu.addItem(withTitle: "none yet", action: nil, keyEquivalent: "") }
+        for copy in copies {
+            let left = Backups.toDo(copy)
+            let title = copy.name == "before-restore" ? "before the last restore · " + copy.said() : copy.said()
+            let item = ActionItem(title + (left.map { " · \($0) to do" } ?? "")) { [weak self] in self?.app?.model.restore(copy) }
+            item.attributedTitle = NSAttributedString(string: item.title, attributes: [.font: font])
+            item.isEnabled = left != nil
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+        let show = ActionItem("show the backups") { [weak self] in self?.app?.model.reveal(Paths.backups) }
+        show.attributedTitle = NSAttributedString(string: show.title, attributes: [.font: font])
+        menu.addItem(show)
+    }
+}
+
 /// The menu bar, in lower case and toyl's face.
 @MainActor
 enum Menus {
@@ -445,6 +489,7 @@ enum Menus {
             .separator(),
             item("open toyl.md", #selector(AppDelegate.openMarkdown), target: app),
             item("show the data folder", #selector(AppDelegate.openFolder), target: app),
+            submenuItem("restore a backup", BackupsMenu.shared.made(app)),
             .separator(),
             item("close window", #selector(NSWindow.performClose(_:)), "w"),
         ]))

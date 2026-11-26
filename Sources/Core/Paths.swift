@@ -9,7 +9,8 @@ import Foundation
 ///         AGENTS.md        how an AI (or a person) reads and changes it
 ///         calendar.json    the coming weeks' events, as the app last saw them
 ///         toyl.backup.json the file as it was, at most ten minutes ago
-///         backups/         a copy a day, for a fortnight
+///         backups/         a copy a day, for a month (`toyl backups`, `toyl restore`)
+///         backups/hours/   a copy an hour, for two days
 ///
 /// `TOYL_HOME` points somewhere else, for trying things out without touching the real list.
 enum Paths {
@@ -25,6 +26,13 @@ enum Paths {
     static var backup: URL { home.appendingPathComponent("toyl.backup.json") }
     static var backups: URL { home.appendingPathComponent("backups", isDirectory: true) }
     static var markdown: URL { home.appendingPathComponent("toyl.md") }
+    /// Where a freeze is written down (what the window was stuck on): ~/Library/Logs/toyl, or the
+    /// `TOYL_HOME` folder's logs/.
+    static var logs: URL {
+        guard isReal else { return home.appendingPathComponent("logs", isDirectory: true) }
+        return FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Logs/toyl", isDirectory: true)
+    }
     /// What toyl last wrote into toyl.md (its hash, and which save of toyl.json it was made
     /// from), so an edit made there by someone else can be told from toyl's own.
     static var markdownStamp: URL { home.appendingPathComponent(".toyl.md.stamp") }

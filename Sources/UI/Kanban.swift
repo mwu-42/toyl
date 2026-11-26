@@ -92,7 +92,7 @@ struct KanbanColumn: View {
             }
             ScrollViewReader { proxy in
                 ScrollView(.vertical) {
-                    LazyVStack(alignment: .leading, spacing: 0) {
+                    Rows(count: ([group] + inside).reduce(0) { $0 + 1 + $1.tasks.count }) {
                         rows(group)
                         // Folded, the column's heading hides these too.
                         ForEach(inside.filter { !model.isShut(group) && !model.isTucked($0) }) { sub in
