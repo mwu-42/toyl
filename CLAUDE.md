@@ -16,6 +16,7 @@ TOYL_HOME=/tmp/t toyl __snapshot today /tmp/d.png detail:<id>   # one task's des
 TOYL_HOME=/tmp/t toyl __snapshot list:<id> /tmp/b.png kanban done details   # as a board, done ones shown, the description open
 TOYL_HOME=/tmp/t toyl __snapshot journal /tmp/j.png month                  # the journal (as a month)
 TOYL_HOME=/tmp/t toyl __snapshot today /tmp/p.png picker:<id>              # the day picker alone
+TOYL_HOME=/tmp/t toyl __snapshot inbox /tmp/r.png ringing                  # a timer that's just run out
 TOYL_HOME=/tmp/t toyl __keys                            # keys pressed in the window offscreen, each checked
 TOYL_HOME=/tmp/t toyl __hang                            # the freeze watch tried on itself (never quits or opens anything)
 ```

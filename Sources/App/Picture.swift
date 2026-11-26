@@ -50,6 +50,11 @@ enum Picture {
             } else if mode.hasPrefix("picker:"), let task = model.snap.task(String(mode.dropFirst(7))) {
                 // The day picker, as its popover shows it.
                 root = AnyView(DuePicker(model: model, task: task).background(Theme.paper))
+            } else if mode == "ringing", let first = model.visible.first {
+                // A timer that's just run out, at the top.
+                timers.start(task: first, minutes: 1.0 / 60)
+                RunLoop.main.run(until: Date().addingTimeInterval(2.5))
+                root = AnyView(RootView(model: model))
             } else if mode == "completing", let first = model.visible.first {
                 model.completing = [first.id]
                 root = AnyView(RootView(model: model))

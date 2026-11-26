@@ -498,6 +498,27 @@ enum KeysTry {
                   && model.snap.task(lateAt)?.time == "00:00" && model.snap.task(due)?.due == tomorrow,
                   "\(String(describing: model.snap.task(late)?.due)) \(String(describing: model.snap.task(lateAt)?.due))")
             for timer in model.timers.timers { model.timers.stop(timer.id) }
+
+            // Run out: as much more as is typed.
+            let outId = model.store.add({ var x = TaskDraft(title: "runs out"); x.listId = ListModel.inbox; return x }())
+            spin(0.3)
+            if let out = model.snap.task(outId) { model.timers.start(task: out, minutes: 1.0 / 60) }
+            let ringBy = Date().addingTimeInterval(6)
+            while model.timers.ringing == nil, Date() < ringBy { spin(0.2) }
+            spin(0.4)
+            check("a timer that runs out asks how much more", model.timers.ringing != nil && field("more-time") != nil)
+            if let more = field("more-time") {
+                window.makeFirstResponder(more)
+                spin(0.1)
+                type("20")
+                enter()
+                spin(0.4)
+            }
+            let again = model.timers.timer(for: outId)
+            check("…and \"20\" there runs it 20 minutes more", model.timers.ringing == nil
+                  && abs((again?.remaining(at: Date()) ?? 0) - 1200) < 30 && !typing,
+                  "\(String(describing: again?.remaining(at: Date()))) \(model.timers.ringing != nil) \(typing)")
+            for timer in model.timers.timers { model.timers.stop(timer.id) }
             window.orderOut(nil)
         }
 

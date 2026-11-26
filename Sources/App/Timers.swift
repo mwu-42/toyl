@@ -31,8 +31,8 @@ final class TimerEngine: ObservableObject {
     init(store: Store) {
         self.store = store
         store.onChange.append { [weak self] _ in self?.reschedule() }
-        notifier.onAction = { [weak self] action, label, task in
-            MainActor.assumeIsolated { self?.answer(action, label: label, task: task) }
+        notifier.onAction = { [weak self] action, label, task, typed in
+            MainActor.assumeIsolated { self?.answer(action, label: label, task: task, typed: typed) }
         }
         reschedule()
     }
@@ -156,6 +156,8 @@ final class TimerEngine: ObservableObject {
 
     private func ring(_ timer: TimerModel) {
         ringing = timer
+        // A scratch list's (a test's) rings silently.
+        guard Paths.isReal else { return }
         // Oyl's notch has it, and rings it there.
         let oylRings = timer.mirroredByOyl && !NSRunningApplication.runningApplications(withBundleIdentifier: "local.nott").isEmpty
         guard !oylRings else { return }
@@ -180,12 +182,14 @@ final class TimerEngine: ObservableObject {
         chiming = nil
     }
 
-    /// A notification's button.
-    private func answer(_ action: String, label: String?, task: String?) {
+    /// A notification's button (and what was typed into "more time…").
+    private func answer(_ action: String, label: String?, task: String?, typed: String?) {
         switch action {
-        case "more5":
-            start(task: task.flatMap { store.snap.task($0) }, minutes: 5, label: label)
+        case "more5", "more":
+            // As long as was typed ("20", "1h", "5pm"); five minutes if it can't be read.
+            let minutes = typed.flatMap { Ops.timerMinutes($0, weekStart: store.snap.weekStart) } ?? 5
             dismissRinging()
+            start(task: task.flatMap { store.snap.task($0) }, minutes: minutes, label: label)
         case "done":
             if let task, store.snap.task(task)?.done == false { store.toggle([task]) }
             dismissRinging()
@@ -197,7 +201,7 @@ final class TimerEngine: ObservableObject {
 
 /// Posts a timer's notification, and hears which of its buttons was clicked.
 final class Notifier: NSObject, UNUserNotificationCenterDelegate {
-    var onAction: ((String, String?, String?) -> Void)?
+    var onAction: ((String, String?, String?, String?) -> Void)?
     private var asked = false
 
     override init() {
@@ -206,10 +210,12 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         let center = UNUserNotificationCenter.current()
         center.delegate = self
         let more = UNNotificationAction(identifier: "more5", title: "5 more minutes")
+        let custom = UNTextInputNotificationAction(identifier: "more", title: "more time…", options: [],
+                                                   textInputButtonTitle: "add", textInputPlaceholder: "how long")
         let done = UNNotificationAction(identifier: "done", title: "check it off")
         center.setNotificationCategories([
-            UNNotificationCategory(identifier: "toyl.task", actions: [done, more], intentIdentifiers: []),
-            UNNotificationCategory(identifier: "toyl.timer", actions: [more], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "toyl.task", actions: [done, more, custom], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "toyl.timer", actions: [more, custom], intentIdentifiers: []),
         ])
     }
 
@@ -224,7 +230,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         guard Bundle.main.bundleIdentifier != nil else { return }
         let content = UNMutableNotificationContent()
         content.title = timer.label.isEmpty ? "timer" : timer.label
-        content.body = timer.taskId != nil ? "time's up. done, or five more minutes?" : "time's up"
+        content.body = timer.taskId != nil ? "time's up. done, or more time?" : "time's up"
         content.sound = .default
         content.categoryIdentifier = timer.taskId != nil ? "toyl.task" : "toyl.timer"
         content.userInfo = ["task": timer.taskId ?? "", "label": timer.label]
@@ -242,7 +248,8 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         let task = (info["task"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         let label = info["label"] as? String
         let action = response.actionIdentifier
-        DispatchQueue.main.async { self.onAction?(action, label, task) }
+        let typed = (response as? UNTextInputNotificationResponse)?.userText
+        DispatchQueue.main.async { self.onAction?(action, label, task, typed) }
         completionHandler()
     }
 }

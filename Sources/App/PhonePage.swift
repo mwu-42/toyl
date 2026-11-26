@@ -114,7 +114,7 @@ enum PhonePage {
     <body>
     <main id="app" hidden>
       <header><h1>toyl</h1><span id="mac"></span></header>
-      <div id="ringing" hidden><span id="ringText"></span><button id="ringMore">5 more</button><button id="ringOk">ok</button></div>
+      <div id="ringing" hidden><span id="ringText"></span><button id="ringMore">5 more</button><button id="ringCustom">more…</button><button id="ringOk">ok</button></div>
       <form id="add" autocomplete="off">
         <div class="field">
           <input id="text" placeholder="new task" enterkeyhint="send" autocapitalize="none" spellcheck="true">
@@ -389,6 +389,11 @@ enum PhonePage {
 
     $("ringOk").addEventListener("click", () => act({ do: "dismiss" }));
     $("ringMore").addEventListener("click", () => act({ do: "snooze" }));
+    // As long as you say: "20", "1h", "5pm".
+    $("ringCustom").addEventListener("click", () => {
+      const said = prompt("how long");
+      if (said && said.trim()) act({ do: "snooze", text: said.trim() });
+    });
 
     // lists
 

@@ -459,7 +459,15 @@ final class PhoneLink: ObservableObject {
         case "dismiss":
             model.timers.dismissRinging()
         case "snooze":
-            model.timers.snooze(minutes: 5)
+            // Five more minutes, or as long as was typed ("20", "1h", "5pm").
+            var minutes = 5.0
+            if let text = (f["text"] as? String)?.trimmingCharacters(in: .whitespaces), !text.isEmpty {
+                guard let read = Ops.timerMinutes(text, weekStart: model.snap.weekStart) else {
+                    return .json(["error": "can't read “\(text)” as a length or a time"], status: 400)
+                }
+                minutes = read
+            }
+            model.timers.snooze(minutes: minutes)
         default:
             return .json(["error": "not something toyl does"], status: 400)
         }

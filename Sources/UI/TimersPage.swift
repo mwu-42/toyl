@@ -122,9 +122,11 @@ struct BigTimer: View {
     }
 }
 
-/// A countdown that's just finished: done, five more minutes, or that's that.
+/// A countdown that's just finished: done, five more minutes (or as long as you say: "20", "1h",
+/// "5pm"), or that's that.
 struct RingingBar: View {
     @ObservedObject var model: AppModel
+    @Local private var more = ""
 
     var body: some View {
         if let rang = model.timers.ringing {
@@ -141,6 +143,13 @@ struct RingingBar: View {
                         }
                     }
                     Quiet(label: "5 more minutes") { model.timers.snooze(minutes: 5) }
+                    HStack(spacing: 6) {
+                        Image(systemName: "plus").font(.system(size: 10.5)).foregroundStyle(Theme.faint)
+                        PlainField(text: $more, placeholder: "how long", font: Theme.nsFont(14.5), name: "more-time",
+                                   onSubmit: addMore, onEscape: { more = ""; Keys.letGo() })
+                            .frame(width: 84, height: 18)
+                    }
+                    .help("more time: 20, 1h, 5pm")
                     Quiet(label: "ok") { model.timers.dismissRinging() }
                 }
                 .padding(.horizontal, 26)
@@ -148,5 +157,18 @@ struct RingingBar: View {
                 .background(Theme.selectionFocused)
             }
         }
+    }
+
+    /// What's typed: a length, or a time to run till; nothing, five minutes.
+    private func addMore() {
+        let text = more.trimmingCharacters(in: .whitespaces)
+        guard let minutes = text.isEmpty ? 5 : Ops.timerMinutes(text, weekStart: model.snap.weekStart) else {
+            more = ""
+            model.banner = "can't read “\(text)” as a length or a time"
+            return
+        }
+        more = ""
+        Keys.letGo()
+        model.timers.snooze(minutes: minutes)
     }
 }
