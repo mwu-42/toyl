@@ -550,8 +550,9 @@ final class CalendarBridge: ObservableObject {
                 do {
                     event = try await GoogleCalendarAPI.event(link.calendar, link.id)
                 } catch {
-                    // Couldn't ask (offline, signed out): every link stays as it is until next time.
-                    return
+                    // Couldn't ask (offline, signed out, a calendar gone from view): this one stays as it
+                    // is till next time, and the rest are still brought up to date.
+                    continue
                 }
             }
             // Only an event Google says is gone (or cancelled) lets go of its task.

@@ -556,6 +556,9 @@ struct TimerModel: Identifiable, Equatable, Hashable {
     var elapsed: Double         // a stopwatch's time before this run
     var runningSince: Date?     // a running stopwatch's start
     var pin: Bool               // held on Oyl's notch
+    /// Started with no length said, so it runs till its task's deadline, and follows it when the
+    /// task's day or time changes.
+    var untilDue = false
     /// Oyl's notch is showing it (and rings it, while Oyl's open).
     var mirroredByOyl = false
 
@@ -575,6 +578,17 @@ struct TimerModel: Identifiable, Equatable, Hashable {
     }
 
     func isFinished(at now: Date) -> Bool { kind == .countdown && (endsAt.map { $0 <= now } ?? false) }
+
+    /// One running till its task's deadline, moved to that task's deadline now (nil: it's where it
+    /// should be, or the deadline's gone, past, or more than a week off, when it's left as it is).
+    func following(_ task: TaskModel?, at now: Date = Date()) -> TimerModel? {
+        guard untilDue, kind == .countdown, let end = endsAt, let task, !task.done, let deadline = task.dueDate,
+              abs(deadline.timeIntervalSince(end)) > 1, deadline > now, deadline.timeIntervalSince(now) <= 7 * 86400 else { return nil }
+        var moved = self
+        moved.duration = max(duration + deadline.timeIntervalSince(end), 1)
+        moved.endsAt = deadline
+        return moved
+    }
 
     /// The countdown ring's fill, 1 → 0.
     func fractionLeft(at now: Date) -> Double { duration > 0 ? remaining(at: now) / duration : 0 }
@@ -606,11 +620,12 @@ struct TimerModel: Identifiable, Equatable, Hashable {
         elapsed = (e["elapsed"] as? NSNumber)?.doubleValue ?? 0
         runningSince = Moment.date(e["runningSince"])
         pin = e["pin"] as? Bool ?? false
+        untilDue = e["untilDue"] as? Bool ?? false
         mirroredByOyl = e["oyl"] as? Bool ?? false
     }
 
     /// The fields toyl writes (any others, like Oyl's "oyl", are left as they are).
-    static let fields = ["id", "label", "task", "kind", "duration", "endsAt", "pausedLeft", "startedAt", "elapsed", "runningSince", "pin"]
+    static let fields = ["id", "label", "task", "kind", "duration", "endsAt", "pausedLeft", "startedAt", "elapsed", "runningSince", "pin", "untilDue"]
 
     var entry: [String: Any] {
         var e: [String: Any] = ["id": id, "label": label, "kind": kind.rawValue, "duration": duration,
@@ -619,6 +634,7 @@ struct TimerModel: Identifiable, Equatable, Hashable {
         if let endsAt { e["endsAt"] = Moment.ms(endsAt) }
         if let pausedLeft { e["pausedLeft"] = pausedLeft }
         if let runningSince { e["runningSince"] = Moment.ms(runningSince) }
+        if untilDue { e["untilDue"] = true }
         return e
     }
 }

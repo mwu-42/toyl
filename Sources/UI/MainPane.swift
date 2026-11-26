@@ -445,6 +445,12 @@ struct TaskListView: View {
                         }
                     }
                     if groups.allSatisfy({ $0.tasks.isEmpty }), !groups.contains(where: { $0.big && !$0.underList }) { EmptyPlace(model: model) }
+                    // Done ones beyond the latest so many: more on asking.
+                    if model.doneLeftOut > 0 {
+                        Quiet(label: "\(model.doneLeftOut) more done", symbol: "chevron.down", size: 13.5) { model.doneShown += AppModel.donePage }
+                            .padding(.horizontal, 12)
+                            .padding(.top, 14)
+                    }
                     if let list = listShown {
                         Quiet(label: "new sublist", symbol: "plus", size: 13.5) { model.newProject(in: list) }
                             .padding(.horizontal, 12)
@@ -810,6 +816,8 @@ struct LateMenu: View {
 
     var body: some View {
         Menu {
+            // Today, or tomorrow for one whose time today has gone by (so it isn't late again at once).
+            Button("postpone them all") { model.postpone(ids) }
             Button("all to today") { model.setDue(Day.today(), for: ids) }
             Button("all to tomorrow") { model.setDue(Day.adding(1, to: Day.today()), for: ids) }
             Button("all to next week") { model.setDue(TodQuick.read("next week", now: Date(), weekStart: model.snap.weekStart).due, for: ids) }

@@ -33,6 +33,7 @@ final class AppModel: ObservableObject {
     @Published var place: Place {
         didSet {
             guard place != oldValue else { return }
+            doneShown = Self.donePage
             selection = []
             anchor = nil
             editing = nil
@@ -80,6 +81,12 @@ final class AppModel: ObservableObject {
     /// The page (the to-dos) showing: it can be hidden, leaving the calendar or the description to fill the window.
     @Published var showTasks: Bool { didSet { defaults.set(showTasks, forKey: "pagePanel") } }
     @Published var showDone = false { didSet { if showDone != oldValue { pruneSelection() } } }
+    /// How many done ones a list shows (done, or "done" under a list): the latest, more on asking.
+    /// Kept short, so the list stays a plain stack (see `Rows`).
+    @Published var doneShown = AppModel.donePage
+    static let donePage = 150
+    /// How many done ones are left out just now (for the "more" line under them).
+    private(set) var doneLeftOut = 0
     /// A sidebar item being renamed: "list:id", "group:id" or "filter:id".
     @Published var renaming: String?
     /// The panel whose edge has been dragged far enough past its narrowest that letting go closes it
@@ -385,8 +392,9 @@ final class AppModel: ObservableObject {
     var groups: [TaskGroup] {
         let now = Date()
         let board = onBoard
-        let key = "\(store.version)|\(place.key)|\(filter)|\(sortMode(place).rawValue)|\(groupMode(place).rawValue)|\(showDone)|\(board)|\(Int(now.timeIntervalSince1970 / 60))"
+        let key = "\(store.version)|\(place.key)|\(filter)|\(sortMode(place).rawValue)|\(groupMode(place).rawValue)|\(showDone)|\(board)|\(doneShown)|\(Int(now.timeIntervalSince1970 / 60))"
         if let kept = groupsKept, kept.key == key { return kept.groups }
+        var leftOut = 0
         let tasks = Views.tasks(for: place, in: snap, query: query, showDone: showDone, now: now)
         var made = Views.groups(tasks, place: place, mode: groupMode(place), sort: sortMode(place), snap: snap, now: now,
                                 keepEmpty: place == .anytime && query == nil, sublists: true)
@@ -415,9 +423,22 @@ final class AppModel: ObservableObject {
             }
             if !board, !done.isEmpty {
                 let latest = done.sorted { ($0.doneAt ?? $0.createdAt, $0.id) > ($1.doneAt ?? $1.createdAt, $1.id) }
-                made.append(TaskGroup(id: "done", title: "done", tasks: latest))
+                made.append(TaskGroup(id: "done", title: "done", tasks: Array(latest.prefix(doneShown))))
+                leftOut = max(latest.count - doneShown, 0)
             }
         }
+        // Done: the latest so many (newest first, so the oldest days go).
+        if place == .logbook {
+            var room = doneShown
+            for index in made.indices {
+                let total = made[index].tasks.count
+                made[index].tasks = Array(made[index].tasks.prefix(room))
+                leftOut += total - made[index].tasks.count
+                room -= made[index].tasks.count
+            }
+            made.removeAll { $0.tasks.isEmpty }
+        }
+        doneLeftOut = leftOut
         groupsKept = (key, made)
         return made
     }
@@ -546,6 +567,10 @@ final class AppModel: ObservableObject {
     /// as it was is kept as "before the last restore" too).
     func restore(_ copy: Backups.Copy) {
         guard let doc = Backups.read(copy) else { banner = "that backup can't be read"; return }
+        // Already as it was (picked twice, say): nothing to do, and the list before is kept as it was.
+        var same = doc
+        same.normalize()
+        guard !same.isSame(as: store.doc) else { banner = "the list is already as it was then"; return }
         Backups.keepCurrent(store.disk)
         selection = []
         editing = nil
@@ -609,7 +634,7 @@ final class AppModel: ObservableObject {
     /// coming up. `quiet` (from the phone): nothing on the Mac moves to show it.
     func pull(_ query: String, list: ListModel? = nil, quiet: Bool = false) {
         let ask = Lookup.read(query, snap: snap, list: list)
-        guard !ask.words.isEmpty || ask.kind != nil || (ask.many && ask.list != nil) else {
+        guard ask.asksSomething else {
             banner = "say what to pull: /pull pwr rba final draft canvas"
             return
         }
@@ -1102,7 +1127,8 @@ final class AppModel: ObservableObject {
         p.event = .some(nil)
     }
 
-    /// Starts a timer on a task: a countdown of `minutes` (its own length, else the usual), or a stopwatch.
+    /// Starts a timer on a task: a countdown of `minutes` (none said: till its deadline within the
+    /// week, following it, else its own length, else the usual), or a stopwatch.
     func timer(_ task: TaskModel, minutes: Double? = nil, stopwatch: Bool = false) {
         withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { timers.start(task: task, minutes: minutes, stopwatch: stopwatch) }
     }

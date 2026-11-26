@@ -289,10 +289,12 @@ enum Actions {
         var task: TaskModel?
         if let ref, !ref.isEmpty { task = try Ops.task(ref, in: snap) }
         // No length said: till its deadline (within the week), else its own length, else 25 minutes.
-        let length = minutes.map { $0 * 60 } ?? task?.untilDeadline() ?? (task?.duration.map(Double.init) ?? 25) * 60
+        let deadline = minutes == nil && !stopwatch ? task?.untilDeadline() : nil
+        let length = minutes.map { $0 * 60 } ?? deadline ?? (task?.duration.map(Double.init) ?? 25) * 60
         guard stopwatch || length > 0 else { throw Ops.Failure("a timer needs a length") }
-        let timer = TimerModel(label: label ?? task?.title ?? "timer", taskId: task?.id, kind: stopwatch ? .stopwatch : .countdown,
+        var timer = TimerModel(label: label ?? task?.title ?? "timer", taskId: task?.id, kind: stopwatch ? .stopwatch : .countdown,
                                duration: stopwatch ? 0 : min(length, 7 * 86400), pin: !stopwatch)
+        timer.untilDue = deadline != nil
         try save { $0.putTimer(timer) }
         wakeApp()
         return timer
@@ -678,6 +680,8 @@ extension Actions {
     static func restore(_ which: String) throws -> (copy: Backups.Copy, snap: Snapshot) {
         guard let copy = Backups.find(which, in: disk.folder) else { throw Ops.Failure("no backup called “\(which)”: toyl backups lists them") }
         guard let doc = Backups.read(copy) else { throw Ops.Failure("\(copy.name) can't be read") }
+        // Already as it was (restored twice, say): the list before the first restore is kept.
+        if let current = disk.read().doc, current.isSame(as: doc) { throw Ops.Failure("the list is already as it was then") }
         Backups.keepCurrent(disk)
         let snap = try save { $0 = doc }
         return (copy, snap)

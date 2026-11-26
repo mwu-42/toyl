@@ -94,7 +94,7 @@ enum AgentDocs {
 
         ## Backups
 
-        Backups of the whole list are kept on the Mac: one an hour for two days, one a day for a month. `list_backups` \
+        Backups of the whole list are kept on the Mac: one an hour for the last six hours, one a day for a week. `list_backups` \
         (or `toyl backups`) lists them; `restore_backup` (or `toyl restore <n|name>`) puts the list back as it was in \
         one, replacing everything since, so only when the owner asks. The list just before is kept as "before-restore".
 

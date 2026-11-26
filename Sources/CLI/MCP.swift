@@ -205,9 +205,10 @@ enum Tools {
             tool("list_tags", "list tags", "Every tag on an open task, most used first.", object([:]), readOnly: true, idempotent: true),
             tool("get_agenda", "agenda", "Day by day from today: tasks due or aimed for each day, and calendar events (Google calendars included, as the app last read them).",
                  object(["days": ["type": "integer", "description": "how many days (default 7)"]]), readOnly: true, idempotent: true),
-            tool("start_timer", "start a timer", "Starts a countdown or a stopwatch, on a task or on its own. With no minutes, a countdown on a task runs till its deadline (its due time, else the end of its due day) when that's within a week, else for the task's duration, else 25 minutes.",
+            tool("start_timer", "start a timer", "Starts a countdown or a stopwatch, on a task or on its own. With no minutes, a countdown on a task runs till its deadline (its due time, else the end of its due day) when that's within a week, else for the task's duration, else 25 minutes. A timer started till the deadline follows the task if its day or time changes. With until, it runs till then (\"5pm\", \"fri 5pm\", \"tomorrow\"; a week at most).",
                  object(["task": string("task id or title"), "label": string("a name, for a timer not on a task"),
-                         "minutes": ["type": "number", "description": "length of a countdown"], "stopwatch": bool("count up instead")])),
+                         "minutes": ["type": "number", "description": "length of a countdown"],
+                         "until": string("a time to run till, instead of minutes"), "stopwatch": bool("count up instead")])),
             tool("stop_timer", "stop a timer", "Stops a timer (by timer id or task), or the latest one; its time goes on its task.",
                  object(["id": string("timer id, or task id/title")])),
             tool("list_timers", "list timers", "Timers going now, and the last ones that ended.", object([:]), readOnly: true, idempotent: true),
@@ -266,7 +267,7 @@ enum Tools {
                  "Makes a copy of a task just under it in its list (as the window's duplicate): its title, day, list, sublist, tags, notes and subtasks (unticked ids of its own), without its calendar event, email or Canvas link, time spent, or place in a repeat.",
                  object(["task_id": string("the task's id (or its title)")], required: ["task_id"]), idempotent: false),
             tool("list_backups", "list the backups",
-                 "The copies of the whole list kept on the Mac, the latest first: toyl.backup.json (the file before the last save but one, at most ten minutes old), one an hour for two days (hours/...), one a day for a month, and before-restore (the list just before the last restore). Each with its number, name, when it was the list, and how many tasks were still to do then.",
+                 "The copies of the whole list kept on the Mac, the latest first: toyl.backup.json (the file before the last save but one, at most ten minutes old), one an hour for the last six hours (hours/...), one a day for a week, and before-restore (the list just before the last restore). Each with its number, name, when it was the list, and how many tasks were still to do then.",
                  object([:]), readOnly: true),
             tool("restore_backup", "restore a backup",
                  "Puts the whole list back as it was in one of the backups (by its number from list_backups, 1 the latest, or its name). Everything since is replaced, so ask the user first. The list just before is kept as the backup \"before-restore\", so restoring that takes it back.",
@@ -404,8 +405,13 @@ enum Tools {
                          }] as [String: Any]
                     }]
         case "start_timer":
+            var minutes = (a["minutes"] as? NSNumber)?.doubleValue
+            if let until = a["until"] as? String, !until.isEmpty {
+                guard let till = Ops.timerMinutes(until) else { throw Ops.Failure("can't read “\(until)” as a time within the week") }
+                minutes = till
+            }
             let timer = try Actions.startTimer(task: a["task"] as? String, label: a["label"] as? String,
-                                               minutes: (a["minutes"] as? NSNumber)?.doubleValue, stopwatch: a["stopwatch"] as? Bool ?? false)
+                                               minutes: minutes, stopwatch: a["stopwatch"] as? Bool ?? false)
             return ["timer": Ops.json(timer, in: try Actions.snapshot(), now: now)]
         case "stop_timer":
             let stopped = try Actions.stopTimer(a["id"] as? String)

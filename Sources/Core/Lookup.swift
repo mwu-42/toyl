@@ -41,12 +41,26 @@ enum Lookup {
         var many = false
         /// The list it's for: the one it's typed in, or one named "~treehacks".
         var list: ListModel?
+        /// Only the list's own name was said ("/pull treehacks" in treehacks): the next thing about it.
+        var aboutList = false
+
+        /// Whether there's anything to look for.
+        var asksSomething: Bool { !words.isEmpty || kind != nil || (list != nil && (many || aboutList)) }
     }
 
     enum Kind: String {
         case meeting = "meetings", event = "events", assignment = "assignments", email = "emails", deadline = "deadlines"
         /// One of them ("meeting").
         var one: String { String(rawValue.dropLast()) }
+        /// Where one's found.
+        var places: Set<String> {
+            switch self {
+            case .meeting, .event: return ["calendar"]
+            case .assignment: return ["canvas"]
+            case .email: return ["email"]
+            case .deadline: return ["canvas", "calendar"]
+            }
+        }
     }
 
     /// The words naming where to look.
@@ -57,7 +71,7 @@ enum Lookup {
         "meeting": (.meeting, false), "meetings": (.meeting, true), "call": (.meeting, false), "calls": (.meeting, true),
         "sync": (.meeting, false), "syncs": (.meeting, true), "standup": (.meeting, false), "standups": (.meeting, true),
         "event": (.event, false), "events": (.event, true),
-        "assignment": (.assignment, false), "assignments": (.assignment, true), "homework": (.assignment, true),
+        "assignment": (.assignment, false), "assignments": (.assignment, true), "homework": (.assignment, false),
         "emails": (.email, true), "mails": (.email, true),
         "deadline": (.deadline, false), "deadlines": (.deadline, true),
     ]
@@ -90,18 +104,29 @@ enum Lookup {
             }
         }
         let own = Set(ask.list.map(names) ?? [])
+        var kindWords: [String] = []
+        var saidMany = false
+        var saidOwn = false
         for word in tokens(query) {
             if let named = places[word] { ask.place = named; continue }
             if let kind = kinds[word] {
                 ask.kind = kind.kind
-                ask.many = ask.many || kind.many
+                kindWords.append(word)
                 continue
             }
-            if manyWords.contains(word) { ask.many = true; continue }
+            if manyWords.contains(word) { saidMany = true; continue }
             // The list's own name: it's what the list is for already.
-            if skip.contains(word) || own.contains(word) { continue }
+            if own.contains(word), !skip.contains(word) { saidOwn = true; continue }
+            if skip.contains(word) { continue }
             ask.words.append(word)
         }
+        // A kind found somewhere else than the place named ("zoom call invite email"): just a word to look for.
+        if let kind = ask.kind, let place = ask.place, !kind.places.contains(place) {
+            ask.kind = nil
+            ask.words += kindWords
+        }
+        ask.many = saidMany || (ask.kind != nil && kindWords.contains { kinds[$0]?.many == true })
+        ask.aboutList = saidOwn && ask.words.isEmpty && ask.kind == nil && !ask.many && ask.list != nil
         switch ask.kind {
         case .meeting?, .event?: ask.place = ask.place ?? "calendar"
         case .assignment?: ask.place = ask.place ?? "canvas"
@@ -178,7 +203,7 @@ enum Lookup {
     /// One thing (or, asked for many, each one) the words describe, from where it is.
     static func find(_ query: String, snap: Snapshot, list: ListModel? = nil, now: Date = Date()) async throws -> Pulled {
         let ask = read(query, snap: snap, list: list)
-        guard !ask.words.isEmpty || ask.kind != nil || (ask.many && ask.list != nil) else {
+        guard ask.asksSomething else {
             throw Ops.Failure("say what to pull (“/pull pwr rba final draft canvas”, “/pull calendar meetings”)")
         }
         let what = ask.kind?.rawValue ?? "things"
@@ -234,7 +259,7 @@ enum Lookup {
             return []
         }
         // Many: what's still to do, coming up.
-        if ask.many { items = items.filter { !$0.finished && $0.due >= now && $0.due <= now.addingTimeInterval(2 * ahead) } }
+        if ask.many { items = items.filter { !$0.finished && $0.due >= now && $0.due <= now.addingTimeInterval(ahead) } }
         let related: (CanvasItem) -> Bool = { item in
             guard let list = ask.list else { return false }
             return Canvas.list(for: item.course, in: snap)?.id == list.id || about(list, item.course + " " + item.title)
@@ -262,6 +287,11 @@ enum Lookup {
         return !words.isDisjoint(with: meetingWords) || event.title.contains("1:1")
     }
 
+    /// A deadline on the calendar: one that says it's due ("essay due", "deadline", "submit").
+    static func isDeadline(_ event: GEvent) -> Bool {
+        !Set(tokens(event.title)).isDisjoint(with: ["due", "deadline", "deadlines", "submit", "submission", "turn"])
+    }
+
     private static func calendar(_ ask: Ask, snap: Snapshot, now: Date) async throws -> [Found] {
         guard ask.kind == nil || ask.kind == .meeting || ask.kind == .event || ask.kind == .deadline else { return [] }
         // Every calendar in your Google list (asked for, a pull looks past what toyl leaves out: a
@@ -276,14 +306,20 @@ enum Lookup {
             for event in try await GoogleCalendarAPI.events(calendar.id, from: from, to: to) where event.status != "cancelled" {
                 if ask.many, event.end <= now { continue }
                 if ask.kind == .meeting, !isMeeting(event) { continue }
+                if ask.kind == .deadline, !isDeadline(event) { continue }
                 let label = event.labelId.flatMap { id in calendar.labels.first { $0.id == id }?.name } ?? ""
                 events.append((event, calendar, label))
             }
         }
+        // The same event on two calendars (a club's, and your own): once.
+        var twice: Set<String> = []
+        events = events.sorted { $0.event.start < $1.event.start }.filter { item in
+            twice.insert(item.event.title.lowercased() + "|" + String(item.event.start.timeIntervalSince1970)).inserted
+        }
         // A repeating one, many: its next time only (not every week of it).
         if ask.many {
             var seen: Set<String> = []
-            events = events.sorted { $0.event.start < $1.event.start }.filter { item in
+            events = events.filter { item in
                 guard let series = item.event.series else { return true }
                 return seen.insert(series).inserted
             }
@@ -313,7 +349,9 @@ enum Lookup {
 
     private static func email(_ ask: Ask, snap: Snapshot, now: Date) async throws -> [Found] {
         guard ask.kind == nil || ask.kind == .email else { return [] }
-        let search = ask.words.isEmpty ? (ask.list.map(names) ?? []) : ask.words
+        var search = ask.words.isEmpty ? (ask.list.map(names) ?? []) : ask.words
+        // Just "emails": the important ones of the last month.
+        if search.isEmpty, ask.many { search = ["is:important", "newer_than:30d"] }
         guard !search.isEmpty else { return [] }
         let messages = try await Gmail.search(search, limit: ask.many ? 15 : 8)
         let text: (MailMessage) -> String = { $0.subject + " " + $0.from + " " + $0.snippet }

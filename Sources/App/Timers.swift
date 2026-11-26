@@ -46,10 +46,12 @@ final class TimerEngine: ObservableObject {
     /// already being timed is paused or carried on instead.
     func start(task: TaskModel?, minutes: Double? = nil, stopwatch: Bool = false, label: String? = nil) {
         if let task, let going = timer(for: task.id) { return togglePause(going.id) }
-        let length = minutes.map { $0 * 60 } ?? task?.untilDeadline() ?? (task?.duration.map(Double.init) ?? defaultMinutes) * 60
+        let deadline = minutes == nil && !stopwatch ? task?.untilDeadline() : nil
+        let length = minutes.map { $0 * 60 } ?? deadline ?? (task?.duration.map(Double.init) ?? defaultMinutes) * 60
         // A countdown asks to be held on Oyl's closed notch, where it's seen from any app.
-        let timer = TimerModel(label: label ?? task?.title ?? "timer", taskId: task?.id, kind: stopwatch ? .stopwatch : .countdown,
+        var timer = TimerModel(label: label ?? task?.title ?? "timer", taskId: task?.id, kind: stopwatch ? .stopwatch : .countdown,
                                duration: stopwatch ? 0 : min(max(length, 1), 7 * 86400), pin: !stopwatch)
+        timer.untilDue = deadline != nil
         store.change("start timer", undoable: false) { $0.putTimer(timer) }
         notifier.ask()
     }
@@ -110,6 +112,11 @@ final class TimerEngine: ObservableObject {
     private func reschedule() {
         let now = Date()
         self.now = now
+        // One running till its task's deadline follows the task's day and time as they change.
+        let moved = timers.compactMap { $0.following($0.taskId.flatMap(store.snap.task), at: now) }
+        if !moved.isEmpty {
+            store.change("timer follows its task", undoable: false) { doc in for timer in moved { doc.putTimer(timer) } }
+        }
         let finished = timers.filter { $0.isFinished(at: now) && !finishing.contains($0.id) }
         if !finished.isEmpty {
             finishing.formUnion(finished.map(\.id))

@@ -49,7 +49,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             hangWatch = HangWatch(disk: store.disk)
             hangWatch?.start()
         }
-        let reopened = (Paths.defaults.array(forKey: HangWatch.reopenedKey) as? [Double])?.last ?? 0
+        // Opened again by the watch just now: said once.
+        let reopened = Paths.defaults.double(forKey: HangWatch.saidKey)
+        Paths.defaults.removeObject(forKey: HangWatch.saidKey)
         if Date().timeIntervalSince1970 - reopened < 120 {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.model.banner = "toyl froze, and opened again" }
         }
@@ -444,7 +446,7 @@ final class BackupsMenu: NSObject, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         let font = Theme.nsFont(14)
-        let copies = Backups.all().prefix(16)
+        let copies = Backups.all()
         if copies.isEmpty { menu.addItem(withTitle: "none yet", action: nil, keyEquivalent: "") }
         for copy in copies {
             let left = Backups.toDo(copy)

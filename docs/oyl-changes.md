@@ -260,8 +260,8 @@ When it's taken in, write `14` into `~/Oyl/.toyl-sync`.
 
 ## 15 · 2026-11-26 · more backups in the folder; restore; toyl reopens itself after a freeze
 
-- **Backups**: besides `toyl.backup.json` (unchanged) and a copy a day in `backups/` (now kept for 30 days, was 14),
-  the first save of each hour now keeps a copy in `backups/hours/toyl-YYYY-MM-DD-HH.json` (the last 48 kept).
+- **Backups**: besides `toyl.backup.json` (unchanged) and a copy a day in `backups/` (now kept for 7 days, was 14),
+  the first save of each hour now keeps a copy in `backups/hours/toyl-YYYY-MM-DD-HH.json` (the last 6 kept).
   Restoring writes the list as it was just before to `backups/before-restore.json`.
 - **Restore**: `toyl backups` lists the copies (`--json`: `{backups: [{n, name, when, said, path, toDo}]}`), and
   `toyl restore <n|name>` puts the whole list back as it was in one (an ordinary save, under the folder lock). MCP:
@@ -269,7 +269,13 @@ When it's taken in, write `14` into `~/Oyl/.toyl-sync`.
 - **A frozen window reopens itself**: if the app's main thread doesn't answer for 15 seconds, toyl writes what it
   was stuck on to `~/Library/Logs/toyl/freeze-….txt`, lets the save in hand finish, quits, and opens again (twice in
   ten minutes at most). Its process id changes then, as after any relaunch.
+- **Timers**: a countdown started with no length (so it runs till its task's deadline, entry 14) now carries
+  `untilDue: true`. While the app's open, its `endsAt` (and `duration`, by as much) moves when the task's `due` or
+  `time` changes, so it still ends at the deadline. `toyl timer start <task> 5pm` and MCP `start_timer` with
+  `until` run till a time. `toyl timers` says long ones as "2d 4h left".
 - What Oyl should do:
-  - Leave `backups/hours/` and `backups/before-restore.json` alone, as it does `backups/`. Nothing else.
+  - Leave `backups/hours/` and `backups/before-restore.json` alone, as it does `backups/`.
+  - Keep `untilDue` on a timer it rewrites (as it keeps any field it doesn't know), and read `endsAt` afresh when
+    the file changes (it may move). Nothing else.
 
 When it's taken in, write `15` into `~/Oyl/.toyl-sync`.

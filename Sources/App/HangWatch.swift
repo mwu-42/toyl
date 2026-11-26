@@ -6,9 +6,12 @@ import Darwin
 /// down what the window was stuck on (~/Library/Logs/toyl/freeze-….txt), lets the save in hand
 /// finish, and opens again as it was: in front if it was the app in use, else behind. Everything's
 /// on the disk already (each change is saved as it's made, with backups), so only words still
-/// being typed are lost. Two freezes in ten minutes and it stays shut, rather than go round.
+/// being typed are lost. It opens again twice in ten minutes at most; a third freeze leaves it
+/// shut, rather than go round and round.
 final class HangWatch: @unchecked Sendable {
     static let reopenedKey = "freeze.reopened"
+    /// Set only when toyl's opening again after one: the next launch says so, once.
+    static let saidKey = "freeze.say"
 
     let limit: Double
     /// For `toyl __hang`: everything but quitting and opening again.
@@ -33,10 +36,13 @@ final class HangWatch: @unchecked Sendable {
     }
 
     var fired: Bool { lock.withLock { log != nil } }
+    private var stopped = false
+    func stop() { lock.withLock { stopped = true } }
 
     private func watch() {
         while true {
             Thread.sleep(forTimeInterval: 1)
+            if lock.withLock({ stopped }) { return }
             // Uptime stops while the Mac sleeps, so waking up isn't taken for a freeze.
             let now = ProcessInfo.processInfo.systemUptime
             let waiting: Double? = lock.withLock {
@@ -48,13 +54,14 @@ final class HangWatch: @unchecked Sendable {
                 continue
             }
             if now - waiting >= limit {
-                frozen(for: now - waiting)
-                return
+                // Came back by itself while it was being written down: kept, and still watched.
+                if frozen(for: now - waiting) { return }
             }
         }
     }
 
-    private func frozen(for seconds: Double) {
+    /// Whether toyl's going (false: the window answered after all, while it was being written down).
+    private func frozen(for seconds: Double) -> Bool {
         let files = FileManager.default
         try? files.createDirectory(at: Paths.logs, withIntermediateDirectories: true)
         let stamp = DateFormatter()
@@ -76,6 +83,17 @@ final class HangWatch: @unchecked Sendable {
         let kept = ((try? files.contentsOfDirectory(atPath: Paths.logs.path)) ?? []).filter { $0.hasPrefix("freeze-") }.sorted()
         for name in kept.dropLast(10) { try? files.removeItem(at: Paths.logs.appendingPathComponent(name)) }
         lock.withLock { self.log = log }
+        // A last chance to answer (a couple of seconds) before it's taken for a freeze.
+        let grace = Date().addingTimeInterval(2)
+        while lock.withLock({ asked != nil }), Date() < grace { Thread.sleep(forTimeInterval: 0.1) }
+        if lock.withLock({ asked == nil }) {
+            if let handle = try? FileHandle(forWritingTo: log) {
+                handle.seekToEndOfFile()
+                handle.write(Data("\nit answered again by itself; toyl kept going\n".utf8))
+                try? handle.close()
+            }
+            return false
+        }
 
         // The save in hand (on the disk's own queue) finishes first.
         let saved = DispatchSemaphore(value: 0)
@@ -87,10 +105,9 @@ final class HangWatch: @unchecked Sendable {
         let lately = (defaults.array(forKey: Self.reopenedKey) as? [Double] ?? []).filter { now - $0 < 600 }
         let reopen = lately.count < 2
         defaults.set(lately + [now], forKey: Self.reopenedKey)
-        // Frozen with its window up: opened again with it up.
-        defaults.set(true, forKey: "relaunch.windowOpen")
+        if reopen { defaults.set(now, forKey: Self.saidKey) }
         defaults.synchronize()
-        guard !dryRun else { return }
+        guard !dryRun else { return true }
         if reopen {
             // Opened once this one's gone (another open while it's here would only find it frozen).
             let front = Self.output("/usr/bin/lsappinfo info -only bundleid \"$(/usr/bin/lsappinfo front)\"").contains("\"local.toyl\"")
@@ -144,20 +161,34 @@ final class HangWatch: @unchecked Sendable {
             print((ok ? "✓ " : "✗ ") + what)
             if !ok { failed += 1 }
         }
+        func reopened() -> Bool { (Paths.defaults.array(forKey: reopenedKey) as? [Double])?.isEmpty == false }
         let calm = HangWatch(disk: Disk(), limit: 3, dryRun: true)
         calm.start()
         RunLoop.main.run(until: Date().addingTimeInterval(5))
         check("a main thread that answers isn't taken for a freeze", !calm.fired)
+        calm.stop()
 
+        // Busy a moment past the limit, then answering again while it's being written down.
+        let brief = HangWatch(disk: Disk(), limit: 2, dryRun: true)
+        brief.start()
+        Thread.sleep(forTimeInterval: 4.5)    // taken for a freeze at ~3s, answering within the grace
+        let briefly = Date().addingTimeInterval(30)
+        while !brief.fired, Date() < briefly { RunLoop.main.run(until: Date().addingTimeInterval(0.2)) }
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+        let noted = brief.log.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+        check("a window that answers again by itself is written down, and toyl keeps going", noted.contains("answered again") && !reopened())
+        brief.stop()
+
+        // Frozen for good (till the watch is done with it).
         let watch = HangWatch(disk: Disk(), limit: 2, dryRun: true)
         watch.start()
-        Thread.sleep(forTimeInterval: 5)    // frozen
-        let waited = Date().addingTimeInterval(30)
-        while !watch.fired, Date() < waited { RunLoop.main.run(until: Date().addingTimeInterval(0.2)) }
-        check("one that doesn't answer is", watch.fired)
+        let waited = Date().addingTimeInterval(40)
+        while !reopened(), Date() < waited { Thread.sleep(forTimeInterval: 0.1) }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        check("one that doesn't answer is taken for a freeze", watch.fired && reopened())
         let written = watch.log.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
         check("…and what it was stuck on is written down", written.contains("didn't answer") && written.contains("tryIt"))
-        check("…it's said once toyl's open again", (Paths.defaults.array(forKey: reopenedKey) as? [Double])?.isEmpty == false)
+        check("…and it's said when toyl opens again", Paths.defaults.object(forKey: saidKey) != nil)
         print(failed == 0 ? "all good" : "\(failed) failed")
         return failed == 0 ? 0 : 1
     }

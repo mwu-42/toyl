@@ -2,11 +2,11 @@ import Foundation
 
 /// The copies of the list kept on the Mac, so nothing that goes wrong (a freeze, a bad edit, an
 /// agent's mistake) costs more than a little: the file as it was before the last save but one
-/// (toyl.backup.json, at most ten minutes old), one an hour for two days (backups/hours/), one a
-/// day for a month (backups/). `Disk` writes them as it saves; here they're found and put back.
+/// (toyl.backup.json, at most ten minutes old), one an hour for the last six hours (backups/hours/),
+/// one a day for a week (backups/). `Disk` writes them as it saves; here they're found and put back.
 enum Backups {
-    static let hours = 48
-    static let days = 30
+    static let hours = 6
+    static let days = 7
 
     struct Copy {
         let url: URL

@@ -319,10 +319,17 @@ enum CLI {
         let now = Date()
         switch action {
         case "start":
-            // "toyl timer start essay 25m": the last word, if it's a length, is the length.
+            // "toyl timer start essay 25m" (or "essay 5pm", till then): the last word, if it's a
+            // length or a time, is how long; not when it's part of a task's name.
             var minutes: Double?
-            if let last = positional.last, let read = Ops.minutes(last), let value = read {
-                minutes = Double(value)
+            // A length, but more than a week: said so (a timer runs a week at most).
+            if let last = positional.last, let read = Ops.minutes(last), read != nil, Ops.timerMinutes(last) == nil {
+                throw Ops.Failure("a timer runs a week at most")
+            }
+            if let last = positional.last, positional.count > 1 || Ops.minutes(last) != nil,
+               (try? Ops.task(positional.joined(separator: " "), in: Actions.snapshot())) == nil,
+               let value = Ops.timerMinutes(last) {
+                minutes = value
                 positional.removeLast()
             }
             if let value = args.value("minutes").flatMap(Double.init) { minutes = value }
@@ -332,7 +339,7 @@ enum CLI {
             let timer = try Actions.startTimer(task: isTask ? ref : nil, label: isTask ? nil : (ref.isEmpty ? nil : ref),
                                                minutes: minutes, stopwatch: args.has("stopwatch"))
             out(Ops.json(timer, in: try Actions.snapshot(), now: now), args,
-                text: "started “\(timer.label)”" + (timer.kind == .countdown ? " for " + Format.minutes(Int(timer.duration / 60)) : " (stopwatch)"))
+                text: "started “\(timer.label)”" + (timer.kind == .countdown ? (timer.untilDue ? " till it's due, " : " for ") + Format.left(timer.duration) : " (stopwatch)"))
         case "stop":
             let stopped = try Actions.stopTimer(positional.joined(separator: " "))
             out(["stopped": stopped.map { ["id": $0.id, "label": $0.label, "worked_seconds": Int($0.worked(at: now))] as [String: Any] }], args,
@@ -345,7 +352,7 @@ enum CLI {
             }
             if snap.timers.isEmpty { return print("no timers going") }
             for timer in snap.timers {
-                let shown = timer.kind == .countdown ? Format.clock(timer.remaining(at: now)) + " left" : Format.clock(timer.worked(at: now), roundingUp: false)
+                let shown = timer.kind == .countdown ? Format.left(timer.remaining(at: now)) + " left" : Format.clock(timer.worked(at: now), roundingUp: false)
                 print("\(timer.label)  \(shown)\(timer.isRunning ? "" : " (paused)")  (\(timer.id.prefix(8)))")
             }
         }

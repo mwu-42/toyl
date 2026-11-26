@@ -90,7 +90,7 @@ It's the v3 format Oyl's to-do store reads, grown:
   it), and `timerLog`.
 - Keep every field you don't know. Never break an existing file.
 - **Backups** (`Backups`, written by `Disk` as it saves): `toyl.backup.json` (at most ten minutes old), `backups/hours/`
-  (an hour's first save, 48 kept), `backups/` (a day's, 30 kept), `backups/before-restore.json`. Restored from
+  (an hour's first save, the last 6), `backups/` (a day's, the last 7), `backups/before-restore.json`. Restored from
   file › restore a backup (one undo step), `toyl backups` / `toyl restore <n|name>`, MCP `list_backups` / `restore_backup`.
 
 ## Design rules (keep them)
@@ -249,12 +249,14 @@ It's the v3 format Oyl's to-do store reads, grown:
 - **The notes** in the description are as tall as their words (the same words, unseen, hold the room), never a
   small box that scrolls.
 - **No lazy stacks for the lists** (`Rows` in Theme.swift): the task list, a board's columns and the journal are
-  plain `VStack`s until 300 rows. macOS 26's `LazyVStack` can get stuck placing its rows forever (the window froze at
+  plain `VStack`s until 300 rows. Done ones are shown 150 at a time (`AppModel.doneShown`, "N more done" under them),
+  in done and under a list's "done", so those stay short. macOS 26's `LazyVStack` can get stuck placing its rows forever (the window froze at
   100% CPU, all in `LazySubviewPlacements`; an app reading the screen, a pointer, a row sliding in can start it).
 - **A freeze reopens toyl** (`HangWatch`, the real app only): the main thread unanswered for 15s, toyl writes what it
   was stuck on to `~/Library/Logs/toyl/freeze-….txt` (read it to find the cause), lets the save in hand finish and
-  opens again (in front only if it was), saying so in the banner. Twice in ten minutes and it stays shut. Nothing on
-  the main thread may block for that long.
+  opens again (in front only if it was), saying so in the banner; recovered while it's written down, it keeps going.
+  Twice in ten minutes at most: a third freeze leaves it shut. Nothing on the main thread may block for that long
+  (the settings' "link" buttons run on a thread of their own).
 - **Folding a heading is instant** (no animation: rows put back with a transition could stay unseen in the lazy list).
 - **TickTick's ways, toyl's look**: where the owner's rules here don't say otherwise, the window works as TickTick
   does; it keeps toyl's face, colors, lower case and quiet. Where a rule here says otherwise (no priorities, three
@@ -317,6 +319,8 @@ It's the v3 format Oyl's to-do store reads, grown:
   timer and calendar length; it isn't shown or edited. (`target` and `duration` stay in the file for Oyl and agents.)
   **No time spent shown**: a timer isn't a count of the work done (`spent` and `timerLog` stay in the file; the
   timers page still lists what was timed today).
+- **Deadline timers follow their task** (`TimerModel.untilDue`, `following`): one started with no length said
+  moves its end when the task's day or time changes (within the week). Typed lengths and times are a week at most.
 - **Timer lengths**: 10m, 30m, 1h, 6h, 24h (`TimerEngine.presets`); 30m by default. **Timers are deadlines**: one on
   a task with no length said runs till it's due (`TaskModel.untilDeadline`: its time, else the end of its day, within
   a week), then its own length, then the usual; a length said in the same line (`~30m /timer`) wins. Long ones show

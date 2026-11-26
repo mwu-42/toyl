@@ -183,8 +183,16 @@ struct SettingsView: View {
                 Label("linked", systemImage: "checkmark").font(Theme.small).foregroundStyle(Theme.accent)
             } else {
                 Quiet(label: "link", tint: Theme.ink) {
-                    do { said = try link() } catch { said = "\(error)" }
-                    refresh += 1
+                    // Off the main thread: a slow `claude` mustn't hold the window (or look like a freeze).
+                    said = "linking…"
+                    Thread.detachNewThread {
+                        let result: String
+                        do { result = try link() } catch { result = "\(error)" }
+                        DispatchQueue.main.async {
+                            said = result
+                            refresh += 1
+                        }
+                    }
                 }
             }
         }

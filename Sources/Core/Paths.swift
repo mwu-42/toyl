@@ -9,8 +9,8 @@ import Foundation
 ///         AGENTS.md        how an AI (or a person) reads and changes it
 ///         calendar.json    the coming weeks' events, as the app last saw them
 ///         toyl.backup.json the file as it was, at most ten minutes ago
-///         backups/         a copy a day, for a month (`toyl backups`, `toyl restore`)
-///         backups/hours/   a copy an hour, for two days
+///         backups/         a copy a day, for a week (`toyl backups`, `toyl restore`)
+///         backups/hours/   a copy an hour, the last six
 ///
 /// `TOYL_HOME` points somewhere else, for trying things out without touching the real list.
 enum Paths {

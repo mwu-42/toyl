@@ -511,7 +511,7 @@ extension Quick {
 
     private static let slashWord = pattern(#"(?<!\S)/([\p{L}\p{N}]+)(?!\S)"#)
     /// A time just after a slash day ("/fri 5pm", "/tomorrow at 3:30", "/dec5 @ noon"): it's that day's time.
-    private static let timeAfter = pattern(#"^\s+((?:at\s+|@\s*)?(?:\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.|a|p)|\d{1,2}:\d{2}|noon|midnight|(?<=at\s|@)\d{1,2}))(?!\S)"#)
+    private static let timeAfter = pattern(#"^\s+((?:at\s+|@\s*)?(?:\d{1,2}(?::\d{2})?(?:\s*(?:am|pm|a\.m\.|p\.m\.)|[ap])|\d{1,2}:\d{2}|noon|midnight|(?<=at\s|@)\d{1,2}))(?!\S)"#)
     private static let runTogether: [(NSRegularExpression, String)] = [
         (pattern(#"^endof"#), "end of "),
         (pattern(#"\b(next|this|the)(?=[a-z])"#), "$1 "),

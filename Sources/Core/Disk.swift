@@ -109,8 +109,8 @@ final class Disk: @unchecked Sendable {
     func sync() -> Outcome { save { _ in } }
 
     /// Replaced whole. The old file goes to toyl.backup.json at most every ten minutes (as Oyl
-    /// keeps tod's); the first save of each hour keeps a copy in backups/hours/ (two days' worth),
-    /// and the first of each day one in backups/ (a month's). See `Backups`.
+    /// keeps tod's); the first save of each hour keeps a copy in backups/hours/ (the last six), and
+    /// the first of each day one in backups/ (a week's). See `Backups`.
     private func write(_ body: Data, replacing old: Data?) throws {
         let files = FileManager.default
         if let old {

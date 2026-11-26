@@ -127,6 +127,7 @@ enum Ops {
             out["remaining_seconds"] = Int(timer.remaining(at: now).rounded(.up))
             out["length_seconds"] = Int(timer.duration)
             if let end = timer.endsAt { out["ends"] = iso(end) }
+            if timer.untilDue { out["until_due"] = true }
         }
         if let task = timer.taskId { out["task_id"] = task; out["task"] = snap.task(task)?.title ?? "" }
         return out
@@ -239,16 +240,21 @@ enum Ops {
     }
 
     /// A timer's length as typed: minutes ("45", "1h20"), or a time to run till ("5pm", "fri 5pm",
-    /// "tomorrow"; a time already gone by today is tomorrow's). Nil if it's neither, or past.
+    /// "tomorrow"; a time already gone by today is tomorrow's). Nil if it's neither, past, or more
+    /// than a week (as long as a countdown runs).
     static func timerMinutes(_ text: String, now: Date = Date(), weekStart: Int = 1) -> Double? {
         let text = text.trimmingCharacters(in: .whitespaces)
+        let week = 7.0 * 24 * 60
         // "1h20" is 1h20m.
         let length = text.range(of: #"^\d+(\.\d+)?h\d+$"#, options: .regularExpression) != nil ? text + "m" : text
-        if let minutes = minutes(length).flatMap({ $0 }) { return minutes > 0 ? Double(minutes) : nil }
+        if let minutes = minutes(length).flatMap({ $0 }) { return minutes > 0 && Double(minutes) <= week ? Double(minutes) : nil }
         let q = Quick.parse("x " + text, lists: [], now: now, weekStart: weekStart)
-        guard q.due != nil || q.time != nil, let end = Day.moment(q.due ?? Day.today(now), q.time) else { return nil }
-        var left = end.timeIntervalSince(now)
-        if left <= 0, q.time != nil, q.due == nil || q.due == Day.today(now) { left += 86400 }
-        return left >= 60 ? left / 60 : nil
+        guard q.due != nil || q.time != nil, var end = Day.moment(q.due ?? Day.today(now), q.time) else { return nil }
+        // A time already gone by today: tomorrow's (by the calendar, so a clock change doesn't move it).
+        if end <= now, q.time != nil, q.due == nil || q.due == Day.today(now), let tomorrow = Day.moment(Day.adding(1, to: Day.today(now)), q.time) {
+            end = tomorrow
+        }
+        let left = end.timeIntervalSince(now) / 60
+        return left >= 1 && left <= week ? left : nil
     }
 }
