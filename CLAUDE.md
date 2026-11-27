@@ -253,7 +253,7 @@ It's the v3 format Oyl's to-do store reads, grown:
   circles, whose ring is the list's color (`CheckCircle(fill:)`, `AppModel.fill`). One inside a sublist takes its
   parent's and has no color of its own.
 - **Each list on a faint fill of its color** (`Block`, `AppModel.tint`): grouped by list (all, tags, filters), a list's
-  heading, its tasks and its sublists under it sit on one rounded fill, its color at 8% (the inbox a faint gray), from
+  heading, its tasks and its sublists under it sit on one rounded fill, its color at 5.5% (the inbox a faint gray), from
   just above its name, a gap of page between lists. On a board, a list's whole column.
 - **Each sublist outlined in its color** (`Block.Run`, `outlined`, `AppModel.outline`): a sublist with a color has a
   hairline round its heading, its tasks and the sublists inside it (at 45%), in all, in its list and on a board (a
