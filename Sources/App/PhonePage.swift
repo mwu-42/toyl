@@ -603,7 +603,7 @@ enum PhonePage {
         else { return Data() }
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
-        Theme.nsPaper.setFill()
+        NSColor.black.setFill()  // the icon's own tile, so no light rim shows round it
         NSRect(x: 0, y: 0, width: side, height: side).fill()
         // The Mac icon has a margin round it; the phone wants it edge to edge.
         image.draw(in: NSRect(x: -18, y: -18, width: side + 36, height: side + 36))
