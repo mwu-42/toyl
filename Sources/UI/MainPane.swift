@@ -426,17 +426,22 @@ struct TaskListView: View {
                     // (Under a folded heading, a heading's hidden too, its tasks with it.)
                     ForEach(Block.runs(groups.filter { !model.isTucked($0) })) { block in
                         VStack(alignment: .leading, spacing: 0) {
-                            ForEach(block.groups) { group in rows(group, now: now) }
+                            ForEach(block.runs) { run in
+                                VStack(alignment: .leading, spacing: 0) {
+                                    ForEach(run.groups) { group in rows(group, now: now) }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                // A sublist's own heading has less room over it in all (a subheading) than in its list.
+                                .outlined(model.outline(run.project, in: run.listId), top: run.groups[0].underList ? 6 : 22,
+                                          leading: CGFloat(run.groups[0].level) * GroupHeading.step - 4)
+                            }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.bottom, block.list != nil ? 6 : 0)
                         .background {
                             // From a little above the list's name (the space over its heading kept as a gap) to its last task.
-                            if let list = block.list.flatMap({ model.snap.list($0) }) {
-                                RoundedRectangle(cornerRadius: 10)
-                                    .fill(list.isSpecial ? Theme.ink.opacity(0.03) : Theme.color(hex: list.color).opacity(0.08))
-                                    .padding(.top, 10)
-                                    .padding(.horizontal, -6)
+                            if let tint = model.tint(block.list) {
+                                RoundedRectangle(cornerRadius: 10).fill(tint).padding(.top, 10).padding(.horizontal, -6)
                             }
                         }
                     }
@@ -488,23 +493,63 @@ struct TaskListView: View {
         }
     }
 
-    /// Headings drawn on one faint fill, in the list's color: a list's and its sublists' under it (a
-    /// place grouped by list). Every other heading is a run of its own, on the page.
-    struct Block: Identifiable {
-        let id: String
-        let list: String?
-        var groups: [TaskGroup]
+}
 
-        static func runs(_ groups: [TaskGroup]) -> [Block] {
-            var out: [Block] = []
-            for group in groups {
-                let list = group.id.hasPrefix("list:") || group.underList ? group.listId : nil
-                if let list, group.underList, out.last?.list == list { out[out.count - 1].groups.append(group) }
-                else { out.append(Block(id: group.id, list: list, groups: [group])) }
-            }
-            return out
-        }
+/// Headings drawn on one faint fill, in the list's color: a list's and its sublists' under it (a
+/// place grouped by list). Inside, each sublist's run (its heading, tasks and the sublists inside it)
+/// is outlined in its own color. Every other heading is a block of its own, on the page.
+struct Block: Identifiable {
+    let id: String
+    let list: String?
+    var runs: [Run] = []
+
+    struct Run: Identifiable {
+        let id: String
+        /// The sublist outlined (not one inside a sublist: that has its parent's color).
+        let project: String?
+        let listId: String?
+        var groups: [TaskGroup]
     }
+
+    static func runs(_ groups: [TaskGroup]) -> [Block] {
+        var out: [Block] = []
+        for group in groups {
+            let list = group.id.hasPrefix("list:") || group.underList ? group.listId : nil
+            if let last = out.last, last.list == list, list != nil ? group.underList : last.holds(group) {
+                out[out.count - 1].add(group)
+            } else {
+                var block = Block(id: group.id, list: list)
+                block.add(group)
+                out.append(block)
+            }
+        }
+        return out
+    }
+
+    /// One inside the last sublist goes on in its run.
+    func holds(_ group: TaskGroup) -> Bool { runs.last?.project.map { group.parent == "project:" + $0 } ?? false }
+
+    mutating func add(_ group: TaskGroup) {
+        if holds(group) { return runs[runs.count - 1].groups.append(group) }
+        runs.append(Run(id: group.id, project: group.depth == 1 ? group.projectId : nil, listId: group.listId, groups: [group]))
+    }
+}
+
+extension View {
+    /// A sublist's run, outlined in its color (nothing without one): `top` down into its heading's
+    /// room, set in by `leading`.
+    func outlined(_ color: Color?, top: CGFloat, leading: CGFloat, trailing: CGFloat = -3) -> some View {
+        padding(.bottom, color != nil ? 4 : 0)
+            .background {
+                if let color {
+                    RoundedRectangle(cornerRadius: 8).strokeBorder(color.opacity(0.45), lineWidth: 1)
+                        .padding(.top, top).padding(.leading, leading).padding(.trailing, trailing)
+                }
+            }
+    }
+}
+
+extension TaskListView {
 
     /// The list being looked at (for its "new project"), when it's one list grouped by project.
     private var listShown: String? {

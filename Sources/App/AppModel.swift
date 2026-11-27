@@ -1316,6 +1316,17 @@ final class AppModel: ObservableObject {
         return Theme.color(hex: list.color)
     }
 
+    /// The faint fill behind a list's tasks where lists are shown together (the inbox and ideas a gray).
+    func tint(_ list: String?) -> Color? {
+        guard let list = list.flatMap({ snap.list($0) }) else { return nil }
+        return list.isSpecial ? Theme.ink.opacity(0.03) : Theme.color(hex: list.color).opacity(0.08)
+    }
+
+    /// The line round a sublist's run: its own color, if it has one.
+    func outline(_ project: String?, in list: String?) -> Color? {
+        list.flatMap { snap.list($0) }?.project(project)?.color.map { Theme.color(hex: $0) }
+    }
+
     /// The faint fill in a task's circle: its sublist's color (or, inside one, that one's).
     func fill(_ task: TaskModel) -> Color? {
         snap.list(task.listId)?.fill(of: task.project).map { Theme.color(hex: $0) }

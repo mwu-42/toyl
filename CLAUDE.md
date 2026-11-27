@@ -252,9 +252,12 @@ It's the v3 format Oyl's to-do store reads, grown:
 - **Sublist colors** (`ProjectModel.color`, right-click a sublist's heading › color): a faint fill inside its tasks'
   circles, whose ring is the list's color (`CheckCircle(fill:)`, `AppModel.fill`). One inside a sublist takes its
   parent's and has no color of its own.
-- **Each list on a faint fill of its color** (`TaskListView.Block`): grouped by list (all, tags, filters), a list's
+- **Each list on a faint fill of its color** (`Block`, `AppModel.tint`): grouped by list (all, tags, filters), a list's
   heading, its tasks and its sublists under it sit on one rounded fill, its color at 8% (the inbox a faint gray), from
-  just above its name, a gap of page between lists. Not on a board (no boxes).
+  just above its name, a gap of page between lists. On a board, a list's whole column.
+- **Each sublist outlined in its color** (`Block.Run`, `outlined`, `AppModel.outline`): a sublist with a color has a
+  hairline round its heading, its tasks and the sublists inside it (at 45%), in all, in its list and on a board (a
+  sublist's whole column there). None without a color.
 - **A list's color for the whole list**: the page's view menu and the sidebar's color menu also offer "every task in
   it this color" (`listColorEverywhere`: each task's own color comes off).
 - **The notes** in the description are as tall as their words (the same words, unseen, hold the room), never a
@@ -278,8 +281,8 @@ It's the v3 format Oyl's to-do store reads, grown:
   first, then a "new sublist" column (a sublist inside one is a subheading in that one's column); all's are the lists,
   each list's sublists subheadings in its column (`AppModel.boardColumns`, `KanbanColumn(inside:)`); grouped by day, the days. Headings the list leaves out
   ("no sublist", "today") are named on a board, and fold there only (`AppModel.foldKey`/`isFolded`: a place's own
-  headings fold for that place alone). **No boxes**: rows are the list's
-  own `TaskRow`s under a `GroupHeading(column: true)`. Tasks drop on a column's heading or its foot to join it (that
+  headings fold for that place alone). **No boxes** round rows: they're the list's
+  own `TaskRow`s under a `GroupHeading(column: true)`; only a list's fill or a sublist's outline is behind a column. Tasks drop on a column's heading or its foot to join it (that
   sublist, that list, that day: `model.drop`, or `reorder(byHand: false)` for days, which leaves the sort alone).
   No swipes on a board (it scrolls sideways). Done ones (show done) sit at each column's foot.
 - **Show done, in a list**: the done ones gather under a "done" heading at the bottom, the latest first. Headings
