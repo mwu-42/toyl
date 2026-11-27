@@ -460,7 +460,7 @@ final class AppModel: ObservableObject {
     func title(_ place: Place) -> String {
         switch place {
         case .inbox: return "inbox"
-        case .today: return "today"
+        case .today: return "chronological"
         case .upcoming: return "upcoming"
         case .anytime: return "all"
         case .logbook: return "done"
@@ -478,7 +478,7 @@ final class AppModel: ObservableObject {
     func icon(_ place: Place) -> String {
         switch place {
         case .inbox: return "tray"
-        case .today: return "sun.max"
+        case .today: return "calendar.day.timeline.left"
         case .upcoming: return "calendar"
         case .anytime: return "square.stack"
         case .logbook: return "checkmark.circle"

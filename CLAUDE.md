@@ -105,7 +105,8 @@ It's the v3 format Oyl's to-do store reads, grown:
 - **Quiet, like Notes**: plain word buttons and hairline rules. Always light.
 - **Icons and a few words**, never paragraphs: every description in the app is an SF Symbol and a short phrase.
 - **Quick, small animations** (0.2–0.4s): a check pops and fades out, new rows slide in, counts roll.
-- **Places**: all (`anytime` inside; first, and where the window opens), inbox, today, in progress (`inProgress`:
+- **Places**: all (`anytime` inside; first, and where the window opens), inbox, chronological (`today` in the file, the
+  command line and agents; the sidebar, its title and the view menu say chronological), in progress (`inProgress`:
   tasks in an "in progress" section, timers going first; a timer alone doesn't put a task there), ideas (loose ideas and
   anything put off: `someday` in the file), journal, timers, done (`logbook`: what's been checked off, by the day it was done,
   newest first). No upcoming place in the window: **today is chronological** (`AppModel.groups`): late, today, then
@@ -315,8 +316,8 @@ It's the v3 format Oyl's to-do store reads, grown:
 - **Postpone** (`AppModel.postpone`, `TaskModel.postponed`): a late row shows a gray "postpone" while the pointer's on
   it (its room always held), and the task menu has it: to today, or tomorrow once its time today has gone by, its
   time kept. Today's "late" heading has "tidy up" for all of them at once.
-- **Sublists, not steps**: a task's sub-items (`subtasks` in the file) are its sublist, always shown under it in
-  the list. Setup instructions are indented sublists too, never numbered steps. Their circles take the task's
+- **Sublists, not steps**: a task's sub-items (`subtasks` in the file) are its sublist, shown under it in
+  the list; one checked off goes from there (`Sublist.shown`; the description keeps it, and a task checked off keeps them all for done). Setup instructions are indented sublists too, never numbered steps. Their circles take the task's
   colors (its ring and its sublist's fill), in the row and in the description.
 - **Prompts are a word or two**: "new task", "when", "how long". No examples in fields.
 - **Panels resize** by dragging the line between them (`PanelDivider`); widths are kept. Dragged well past its

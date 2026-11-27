@@ -529,7 +529,7 @@ enum Menus {
             .separator(),
             item("delete", #selector(AppDelegate.deleteTasks), "\u{8}", target: app),
         ]))
-        let places = ["all", "inbox", "today", "in progress", "ideas", "journal", "timers", "done"]
+        let places = ["all", "inbox", "chronological", "in progress", "ideas", "journal", "timers", "done"]
         main.addItem(submenu("view", places.enumerated().map { index, name in
             let made = item(name, #selector(AppDelegate.go(_:)), "\(index + 1)", target: app)
             made.tag = index

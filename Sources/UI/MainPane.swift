@@ -984,7 +984,7 @@ struct EmptyPlace: View {
         if !model.filter.isEmpty { return "magnifyingglass" }
         switch model.place {
         case .inbox: return "tray"
-        case .today: return "sun.max"
+        case .today: return "calendar.day.timeline.left"
         case .ideas: return "lightbulb"
         case .inProgress: return "circle.lefthalf.filled"
         default: return "circle.dashed"

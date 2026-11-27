@@ -33,7 +33,7 @@ struct TaskRow: View {
                     .changedInPlace(editing) { TitleEditor(model: model, task: task) }
                 let pieces = metaPieces
                 if !pieces.isEmpty { MetaLine(model: model, task: task, pieces: pieces) }
-                if !task.subtasks.isEmpty || (model.addingSublist == task.id && !done) {
+                if !Sublist.shown(task).isEmpty || (model.addingSublist == task.id && !done) {
                     Sublist(model: model, task: task, adding: model.addingSublist == task.id && !done)
                         .padding(.top, 3)
                 }
@@ -306,9 +306,14 @@ struct Sublist: View {
     /// The item being changed in place (double-click it).
     @Local private var editing: String?
 
+    /// Checked off, a subtask goes from the list (the description still has it); a task checked off
+    /// keeps them all, done, for the done page.
+    static func shown(_ task: TaskModel) -> [Subtask] { task.done ? task.subtasks : task.subtasks.filter { !$0.done } }
+
     var body: some View {
+        let shown = Self.shown(task)
         VStack(alignment: .leading, spacing: 4) {
-            ForEach(task.subtasks) { item in
+            ForEach(shown) { item in
                 HStack(spacing: 8) {
                     // In the task's colors, its ring and its sublist's fill.
                     CheckCircle(done: item.done, size: 13, ring: model.ring(task), fill: model.fill(task))
@@ -360,7 +365,7 @@ struct Sublist: View {
                 }
             }
         }
-        .animation(.snappy(duration: 0.22), value: task.subtasks.map(\.id))
+        .animation(.snappy(duration: 0.22), value: shown.map(\.id))
     }
 
     /// Closed by a key, it lets go of the keys too; closed by a click elsewhere, the keys are
