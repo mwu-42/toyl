@@ -398,6 +398,13 @@ final class AppModel: ObservableObject {
         let tasks = Views.tasks(for: place, in: snap, query: query, showDone: showDone, now: now)
         var made = Views.groups(tasks, place: place, mode: groupMode(place), sort: sortMode(place), snap: snap, now: now,
                                 keepEmpty: place == .anytime && query == nil, sublists: true)
+        // Today, then everything after it in order: the coming week a day at a time, then month by month.
+        if place == .today {
+            let later = Views.tasks(for: .upcoming, in: snap, query: query, now: now).filter { !$0.pinned }
+            let ahead = Views.groups(later, place: .upcoming, mode: .day, sort: sortMode(place), snap: snap, now: now)
+            if !ahead.isEmpty, let index = made.firstIndex(where: { $0.id == "today" }) { made[index].title = "today" }
+            made += ahead
+        }
         // Done ones shown (not in done, where they all are): on a board, at the foot of each
         // column; in a list, together under "done" at the bottom, the latest first.
         if showDone, place != .logbook {

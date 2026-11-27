@@ -108,7 +108,9 @@ It's the v3 format Oyl's to-do store reads, grown:
 - **Places**: all (`anytime` inside; first, and where the window opens), inbox, today, in progress (`inProgress`:
   tasks in an "in progress" section, timers going first; a timer alone doesn't put a task there), ideas (loose ideas and
   anything put off: `someday` in the file), journal, timers, done (`logbook`: what's been checked off, by the day it was done,
-  newest first). No upcoming in the window (the command line and agents can still ask for it). **No line of description under a place's title.**
+  newest first). No upcoming place in the window: **today is chronological** (`AppModel.groups`): late, today, then
+  everything dated after it, the coming week a day at a time (each day's events by it), then month by month; nothing
+  undated. The command line and agents' today is still today alone. **No line of description under a place's title.**
 - **Panels** (`Panel`, `AppModel.panelOrder`): to-dos, details, calendar by default, dragged into any order by
   the grip at each one's top. The sidebar stays at the left edge. The line beside a panel resizes the one on the
   far side of it from the to-dos, so the calendar's edge always resizes the calendar.

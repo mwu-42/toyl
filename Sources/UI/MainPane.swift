@@ -481,7 +481,8 @@ struct TaskListView: View {
                 // Its slash menu hangs over the rows under it.
                 .zIndex(1)
         }
-        if model.place == .upcoming, let day = group.day, model.calendar.showEvents {
+        // A day's events by it (today's are at the top already).
+        if model.place == .upcoming || model.place == .today && group.id != "today", let day = group.day, model.calendar.showEvents {
             EventsStrip(events: model.calendar.events(on: day), now: now, compact: true)
         }
         ForEach(model.isFolded(group) ? [] : group.tasks) { task in
