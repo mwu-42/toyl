@@ -424,25 +424,20 @@ struct TaskListView: View {
                         EventsStrip(events: model.calendar.events(on: today), now: now)
                     }
                     // (Under a folded heading, a heading's hidden too, its tasks with it.)
-                    ForEach(groups.filter { !model.isTucked($0) }) { group in
-                        if group.title != nil || group.day != nil && model.place == .upcoming {
-                            GroupHeading(model: model, group: group)
+                    ForEach(Block.runs(groups.filter { !model.isTucked($0) })) { block in
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(block.groups) { group in rows(group, now: now) }
                         }
-                        if model.addingTo == group.id {
-                            AddUnder(model: model, group: group)
-                                .transition(.opacity.combined(with: .move(edge: .top)))
-                                // Its slash menu hangs over the rows under it.
-                                .zIndex(1)
-                        }
-                        if model.place == .upcoming, let day = group.day, model.calendar.showEvents {
-                            EventsStrip(events: model.calendar.events(on: day), now: now, compact: true)
-                        }
-                        ForEach(model.isFolded(group) ? [] : group.tasks) { task in
-                            // Under a subheading (a list's sublist in all, one inside a sublist): set in with it.
-                            TaskRow(model: model, task: task, group: group, now: now).id(task.id)
-                                .padding(.leading, CGFloat(group.level) * GroupHeading.step)
-                                .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity),
-                                                        removal: .opacity.combined(with: .scale(scale: 0.97, anchor: .leading))))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.bottom, block.list != nil ? 6 : 0)
+                        .background {
+                            // From a little above the list's name (the space over its heading kept as a gap) to its last task.
+                            if let list = block.list.flatMap({ model.snap.list($0) }) {
+                                RoundedRectangle(cornerRadius: 10)
+                                    .fill(list.isSpecial ? Theme.ink.opacity(0.03) : Theme.color(hex: list.color).opacity(0.08))
+                                    .padding(.top, 10)
+                                    .padding(.horizontal, -6)
+                            }
                         }
                     }
                     if groups.allSatisfy({ $0.tasks.isEmpty }), !groups.contains(where: { $0.big && !$0.underList }) { EmptyPlace(model: model) }
@@ -467,6 +462,47 @@ struct TaskListView: View {
             .onChange(of: model.anchor) { _, id in
                 if let id { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id) } }
             }
+        }
+    }
+
+    /// A heading and its tasks (and the + line, and a day's events, under it).
+    @ViewBuilder private func rows(_ group: TaskGroup, now: Date) -> some View {
+        if group.title != nil || group.day != nil && model.place == .upcoming {
+            GroupHeading(model: model, group: group)
+        }
+        if model.addingTo == group.id {
+            AddUnder(model: model, group: group)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+                // Its slash menu hangs over the rows under it.
+                .zIndex(1)
+        }
+        if model.place == .upcoming, let day = group.day, model.calendar.showEvents {
+            EventsStrip(events: model.calendar.events(on: day), now: now, compact: true)
+        }
+        ForEach(model.isFolded(group) ? [] : group.tasks) { task in
+            // Under a subheading (a list's sublist in all, one inside a sublist): set in with it.
+            TaskRow(model: model, task: task, group: group, now: now).id(task.id)
+                .padding(.leading, CGFloat(group.level) * GroupHeading.step)
+                .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity),
+                                        removal: .opacity.combined(with: .scale(scale: 0.97, anchor: .leading))))
+        }
+    }
+
+    /// Headings drawn on one faint fill, in the list's color: a list's and its sublists' under it (a
+    /// place grouped by list). Every other heading is a run of its own, on the page.
+    struct Block: Identifiable {
+        let id: String
+        let list: String?
+        var groups: [TaskGroup]
+
+        static func runs(_ groups: [TaskGroup]) -> [Block] {
+            var out: [Block] = []
+            for group in groups {
+                let list = group.id.hasPrefix("list:") || group.underList ? group.listId : nil
+                if let list, group.underList, out.last?.list == list { out[out.count - 1].groups.append(group) }
+                else { out.append(Block(id: group.id, list: list, groups: [group])) }
+            }
+            return out
         }
     }
 

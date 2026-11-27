@@ -252,6 +252,9 @@ It's the v3 format Oyl's to-do store reads, grown:
 - **Sublist colors** (`ProjectModel.color`, right-click a sublist's heading › color): a faint fill inside its tasks'
   circles, whose ring is the list's color (`CheckCircle(fill:)`, `AppModel.fill`). One inside a sublist takes its
   parent's and has no color of its own.
+- **Each list on a faint fill of its color** (`TaskListView.Block`): grouped by list (all, tags, filters), a list's
+  heading, its tasks and its sublists under it sit on one rounded fill, its color at 8% (the inbox a faint gray), from
+  just above its name, a gap of page between lists. Not on a board (no boxes).
 - **A list's color for the whole list**: the page's view menu and the sidebar's color menu also offer "every task in
   it this color" (`listColorEverywhere`: each task's own color comes off).
 - **The notes** in the description are as tall as their words (the same words, unseen, hold the room), never a
