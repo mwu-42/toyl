@@ -759,3 +759,79 @@ extension Quick {
         }
     }
 }
+
+// MARK: - a note pasted in
+
+extension Quick {
+    /// A note pasted in: each line a task (its bullet or box taken off), and a first line that isn't a
+    /// bullet over ones that are ("treehacks mirror", "# groceries", "mirror:") saying where they go.
+    /// Nil for a single line, which is just a task.
+    struct Note: Equatable {
+        var heading: String?
+        var items: [String]
+    }
+
+    /// Where a note's heading puts its tasks: a list, and a sublist in it (one there, or a new one by
+    /// `newProject`'s name). No list: a new sublist where quick add makes one.
+    struct NoteHome: Equatable {
+        var listId: String?
+        var project: String?
+        var newProject: String?
+    }
+
+    // "* ", "- ", "• ", "1. ", "2) ", "[ ] ", "- [x] ", "☐ ": a bullet or a box, not the words.
+    private static let bullet = pattern(#"^(?:(?:[-*•+–◦▪·]|\d{1,3}[.)])\s+)?(?:\[[ x]?\]|[☐☑✓✔])?\s*"#)
+    private static let markdownHeading = pattern(#"^#{1,6}\s+"#)
+
+    /// A paste that wasn't a note ("essay\n"), as the one line it is.
+    static func oneLine(_ text: String) -> String {
+        text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    static func note(_ text: String) -> Note? {
+        let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard lines.count > 1 else { return nil }
+        var read = lines.map { line -> (text: String, bulleted: Bool) in
+            let length = bullet.firstMatch(in: line, range: NSRange(location: 0, length: (line as NSString).length))?.range.length ?? 0
+            return ((line as NSString).substring(from: length), length > 0)
+        }
+        var heading: String?
+        if matches(markdownHeading, in: lines[0]) {
+            heading = replacing(markdownHeading, in: lines[0], with: "")
+        } else if !read[0].bulleted, lines[0].hasSuffix(":") || read.dropFirst().contains(where: \.bulleted) {
+            heading = lines[0]
+        }
+        if heading != nil { read.removeFirst() }
+        let items = read.map(\.text).filter { !$0.isEmpty }
+        guard !items.isEmpty else { return nil }
+        heading = heading?.trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: ":")))
+        return Note(heading: heading?.isEmpty == false ? heading : nil, items: items)
+    }
+
+    /// "treehacks mirror": the list it starts with (the longest name that fits), then a sublist in it
+    /// by the rest (made if it isn't there). "mirror": a sublist by that name, in `here` first.
+    static func noteHome(_ heading: String, lists: [ListModel], here: String?) -> NoteHome {
+        let words = TodQuick.words(heading)
+        let named = lists.filter { !$0.archived }
+        func sublist(_ list: ListModel, _ words: [String]) -> String? { list.projects.first { TodQuick.words($0.name) == words }?.id }
+        let starts = named.compactMap { list -> (list: ListModel, count: Int)? in
+            let name = TodQuick.words(list.displayName)
+            return name.joined().count >= 2 && words.starts(with: name) ? (list, name.count) : nil
+        }
+        if let (list, count) = starts.max(by: { $0.count < $1.count }) {
+            let rest = Array(words.dropFirst(count))
+            if rest.isEmpty { return NoteHome(listId: list.id) }
+            if let project = sublist(list, rest) { return NoteHome(listId: list.id, project: project) }
+            // The rest as it was typed, for the new sublist's name.
+            var said = heading.split(whereSeparator: \.isWhitespace).map(String.init)
+            var taken = 0
+            while taken < count, !said.isEmpty { taken += TodQuick.words(said.removeFirst()).count }
+            let name = String(said.joined(separator: " ").drop { !$0.isLetter && !$0.isNumber })
+            return NoteHome(listId: list.id, newProject: name.isEmpty ? rest.joined(separator: " ") : name)
+        }
+        for list in named.filter({ $0.id == here }) + named.filter({ $0.id != here }) {
+            if let project = sublist(list, words) { return NoteHome(listId: list.id, project: project) }
+        }
+        return NoteHome(newProject: heading)
+    }
+}

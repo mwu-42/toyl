@@ -341,6 +341,7 @@ enum KeysTry {
             board()
             sublistEditing()
             newThings()
+            pasteNote()
             return finish()
         }
 
@@ -1423,6 +1424,49 @@ enum KeysTry {
                 spin(0.3)
                 check("dragged in today, it stays in its own list", model.snap.task(d)?.listId == ListModel.inbox)
             }
+        }
+
+        /// A note pasted into quick add: a task for each line, where its first line says.
+        func pasteNote() {
+            model.addingTo = nil
+            model.leaveTyping()
+            model.place = .anytime
+            spin(0.3)
+            let list = model.newList("🌲 treehacks", rename: false, navigate: false)
+            let mirror = model.newProject(in: list, name: "mirror", rename: false, navigate: false)
+            spin(0.3)
+            let lists = model.snap.lists
+            check("a note: its heading, its bullets as lines", Quick.note("treehacks mirror\n\n* one\n- two\n1. three\n- [ ] four")
+                  == Quick.Note(heading: "treehacks mirror", items: ["one", "two", "three", "four"]))
+            check("…plain lines are each a task, with no heading", Quick.note("milk\neggs") == Quick.Note(heading: nil, items: ["milk", "eggs"]))
+            check("…one line isn't a note", Quick.note("essay fri\n") == nil && Quick.oneLine("essay fri\n") == "essay fri")
+            check("a heading's list and sublist", Quick.noteHome("treehacks mirror", lists: lists, here: nil) == Quick.NoteHome(listId: list, project: mirror))
+            check("…a sublist not there yet is made, as typed", Quick.noteHome("treehacks Lights", lists: lists, here: nil)
+                  == Quick.NoteHome(listId: list, newProject: "Lights"), "\(Quick.noteHome("treehacks Lights", lists: lists, here: nil))")
+            check("…a sublist alone is found", Quick.noteHome("mirror", lists: lists, here: nil) == Quick.NoteHome(listId: list, project: mirror))
+            check("…anything else is a new sublist", Quick.noteHome("party plans", lists: lists, here: nil) == Quick.NoteHome(newProject: "party plans"))
+            enter()
+            guard let editor = window.firstResponder as? NSTextView, field("quick")?.hasKeys == true else { return check("quick add has the keys for a paste", false) }
+            let before = model.snap.tasks.count
+            editor.insertText("treehacks mirror\n\n* claude interview me for the parts we need to get\n* do the trainings\n* alibaba\n* look at how other people have done this before\n",
+                              replacementRange: editor.selectedRange())
+            spin(0.4)
+            let added = model.snap.tasks.filter { $0.project == mirror }
+            check("a note pasted into quick add: a task for each line, in treehacks › mirror", model.snap.tasks.count == before + 4 && added.count == 4
+                  && added.allSatisfy { $0.listId == list }, "\(model.snap.tasks.count - before) \(added.map(\.title))")
+            check("…in the note's order", model.visible.filter { $0.project == mirror }.map(\.title)
+                  == ["claude interview me for the parts we need to get", "do the trainings", "alibaba", "look at how other people have done this before"],
+                  "\(model.visible.filter { $0.project == mirror }.map(\.title))")
+            check("…the field empty, still typing", text("quick").isEmpty && field("quick")?.hasKeys == true, "'\(text("quick"))'")
+            check("…said where", model.banner == "added 4 to 🌲 treehacks › mirror", model.banner ?? "")
+            editor.insertText("essay fri\n", replacementRange: editor.selectedRange())
+            spin(0.3)
+            check("one line pasted stays in the field to finish", text("quick") == "essay fri" && model.snap.tasks.count == before + 4, "'\(text("quick"))'")
+            escape()
+            escape()
+            model.store.undoManager.undo()
+            spin(0.3)
+            check("…and the note is one undo step", model.snap.tasks.count == before)
         }
 
         func finish() -> Int32 {

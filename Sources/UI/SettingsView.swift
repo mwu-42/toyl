@@ -640,6 +640,11 @@ struct QuickEntryView: View {
                        onTab: { _ = slash.take(in: &text); return true },
                        onUp: { slash.move(-1, in: text) },
                        onDown: { slash.move(1, in: text) },
+                       onLines: { pasted in
+                           guard let note = Quick.note(pasted) else { text = Quick.oneLine(pasted); return }
+                           model.add(note, byPlace: false)
+                           added = model.banner
+                       },
                        marks: parsed.map { Quick.marks(in: text, read: $0) } ?? [])
                 .frame(height: 28)
             // "/": the words it could be, in a menu under the field (the panel grows to hold it).

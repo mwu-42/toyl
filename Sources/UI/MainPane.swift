@@ -279,6 +279,7 @@ struct QuickAdd: View {
                                model.enterList()
                                return true
                            },
+                           onLines: { if let note = Quick.note($0) { model.add(note) } else { text = Quick.oneLine($0) } },
                            marks: parsed.map { Quick.marks(in: text, read: $0) } ?? [])
                     .frame(height: 21)
             }
@@ -750,6 +751,7 @@ struct AddUnder: View {
                        onUp: { slash.move(-1, in: text) },
                        onDown: { slash.move(1, in: text) },
                        onEnd: { if text.trimmingCharacters(in: .whitespaces).isEmpty { close(leave: false) } },
+                       onLines: { if let note = Quick.note($0) { model.add(note, under: group) } else { text = Quick.oneLine($0) } },
                        marks: marks)
                 .frame(height: 20)
         }

@@ -85,6 +85,8 @@ struct PlainField: NSViewRepresentable {
     var onDown: (() -> Bool)?
     var onBegin: (() -> Void)?
     var onEnd: (() -> Void)?
+    /// Something pasted in with more than one line (a note): all of it, and the field is emptied.
+    var onLines: ((String) -> Void)?
     /// What's shaded in the words as they're typed: what quick add has read ("tmr", "#cs", "5pm").
     var marks: [NSRange] = []
     /// Where a click was (in the window, from its top left): the caret goes there when it first
@@ -171,6 +173,14 @@ struct PlainField: NSViewRepresentable {
 
         func controlTextDidChange(_ notification: Notification) {
             guard let field = notification.object as? NSTextField else { return }
+            // Return never types a line break, so one here was pasted (or dropped) in.
+            if let lines = parent.onLines, field.stringValue.contains(where: \.isNewline) {
+                let pasted = field.stringValue
+                field.stringValue = ""
+                if !parent.text.isEmpty { parent.text = "" }
+                lines(pasted)
+                return
+            }
             if parent.text != field.stringValue { parent.text = field.stringValue }
         }
 

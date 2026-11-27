@@ -159,6 +159,11 @@ It's the v3 format Oyl's to-do store reads, grown:
   opens it too); a double-click on the name renames it (a single click there waits a moment to be sure). No + button
   on the right. Folded, a heading hides the headings under it too (`TaskGroup.parent`, `AppModel.isTucked`/`isShut`):
   a list's sublists in all, a sublist's own.
+- **A note pasted in** (quick add, a + line, quick entry: `PlainField(onLines:)`, `Quick.note`, `AppModel.add(_ note:)`):
+  each line a task, its bullet or box taken off (`*`, `-`, `•`, `1.`, `[ ]`), read as quick add reads it, in one undo
+  step. A first line that isn't a bullet over ones that are (or "# …", or ending in ":") says where (`Quick.noteHome`):
+  a list's name then a sublist's ("treehacks mirror", the sublist made if it isn't there), a sublist's name alone (the
+  list you're in first), else a new sublist by that name. One line pasted (with a line break) stays in the field.
 - **Quick add shorthand** (`Shorthand` in Quick.swift): `td`, `tmr`, `yd`, `nw`, `nm`, `eod`, `eow`, `eom`, `wknd`,
   `nxt`, `in 3d/2w/3mo`, said in full before tod's reading (yesterday is toyl's own). Two-letter ones only in lower
   case. `Quick.marks` finds the words read (the line minus the title, word by word) and `PlainField(marks:)`

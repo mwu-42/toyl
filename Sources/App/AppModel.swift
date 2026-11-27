@@ -519,7 +519,62 @@ final class AppModel: ObservableObject {
     func quickAdd(_ text: String, section group: TaskGroup? = nil) -> String? {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
+        if let note = Quick.note(text) { return add(note, under: group).first }
         let q = Quick.parse(text, lists: snap.lists, weekStart: snap.weekStart)
+        let draft = filed(q, under: group)
+        var id = ""
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+            id = store.add(draft)
+            selection = [id]
+            anchor = id
+            editing = nil
+        }
+        // Added on the in progress page: in progress.
+        if place == .inProgress, snap.task(id) != nil { toggleInProgress(id) }
+        // "/timer" in it: a timer on it straight away (a length said in the line, "~30m", before its deadline).
+        if let ask = q.timer, let task = snap.task(id) {
+            timers.start(task: task, minutes: (ask.minutes ?? q.duration).map(Double.init), stopwatch: ask.stopwatch)
+        }
+        return id
+    }
+
+    /// A note pasted in (quick add, a + line, quick entry): a task for each line, read as quick add
+    /// reads it, in one step. The heading says where they go (`Quick.noteHome`); without one, each
+    /// goes where quick add would put it (from quick entry, `byPlace: false`, only where it says).
+    @discardableResult
+    func add(_ note: Quick.Note, under group: TaskGroup? = nil, byPlace: Bool = true) -> [String] {
+        let home = note.heading.map { Quick.noteHome($0, lists: snap.lists, here: projectHome(under: group)) }
+        let list = home.map { $0.listId ?? projectHome(under: group) }
+        let project = home?.newProject != nil ? UID.make() : home?.project
+        let drafts = note.items.map { line -> TaskDraft in
+            var q = Quick.parse(line, lists: snap.lists, weekStart: snap.weekStart)
+            let toHome = list != nil && q.listId == nil && q.newList == nil && !q.idea
+            if toHome { q.listId = list }
+            var draft = byPlace ? filed(q, under: group) : q.draft(source: "quick entry")
+            if !byPlace, draft.listId == nil, draft.newListName == nil, suggestWhileTyping, let guess = suggestion(for: draft.title) { draft.listId = guess.list.id }
+            if toHome { draft.project = project }
+            if draft.newListName != nil { draft.newListId = UID.make() }
+            return draft
+        }
+        let ids = drafts.map { _ in UID.make() }
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+            store.change("add \(ids.count)") { doc in
+                if let list, let project, let name = home?.newProject { doc.addProject(to: list, name: name, id: project) }
+                // Each at the top, the last first, so they read as the note did.
+                for (draft, id) in zip(drafts, ids).reversed() { _ = doc.addTask(draft, id: id) }
+            }
+            selection = Set(ids)
+            anchor = ids.first
+            editing = nil
+        }
+        let sublist = list.flatMap { snap.list($0) }?.projects.first { $0.id == project }?.name
+        let into = list.flatMap { snap.list($0) }.map { " to " + display($0.displayName) + (sublist.map { " › " + display($0) } ?? "") }
+        banner = "added \(ids.count)" + (into ?? "")
+        return ids
+    }
+
+    /// What quick add read, filed by where you are (see `quickAdd`).
+    private func filed(_ q: Quick, under group: TaskGroup?) -> TaskDraft {
         var draft = q.draft(source: "toyl")
         let chosen = q.listId != nil || q.newList != nil || q.idea
         switch place {
@@ -545,20 +600,7 @@ final class AppModel: ObservableObject {
         if let day = group?.day, draft.due == nil, draft.target == nil { draft.due = day }
         // Not filed anywhere: autosort's guess, if it's sure and that's wanted.
         if draft.listId == nil, draft.newListName == nil, suggestWhileTyping, let guess = suggestion(for: draft.title) { draft.listId = guess.list.id }
-        var id = ""
-        withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
-            id = store.add(draft)
-            selection = [id]
-            anchor = id
-            editing = nil
-        }
-        // Added on the in progress page: in progress.
-        if place == .inProgress, snap.task(id) != nil { toggleInProgress(id) }
-        // "/timer" in it: a timer on it straight away (a length said in the line, "~30m", before its deadline).
-        if let ask = q.timer, let task = snap.task(id) {
-            timers.start(task: task, minutes: (ask.minutes ?? q.duration).map(Double.init), stopwatch: ask.stopwatch)
-        }
-        return id
+        return draft
     }
 
     // MARK: - backups
