@@ -490,6 +490,12 @@ struct ListModel: Identifiable, Equatable, Hashable {
     /// tod's palette, for a new list's color.
     static let palette = ["#3b5bdb", "#2f9bd6", "#14958a", "#4c9a6a", "#7a9a2e", "#d19a1c",
                           "#e8772e", "#c8553d", "#d6457a", "#9b4dca", "#6c5ce7", "#5a5a5a"]
+
+    /// The palette, and `chosen` after it if it's one of its own (from the color panel).
+    static func palette(with chosen: String?) -> [String] {
+        guard let chosen, !palette.contains(chosen) else { return palette }
+        return palette + [chosen]
+    }
 }
 
 /// The mark a name starts with: an emoji, shown as it is, or a symbol (♡ ✩ ✶ ★), shown in its

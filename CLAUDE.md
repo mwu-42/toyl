@@ -102,6 +102,8 @@ It's the v3 format Oyl's to-do store reads, grown:
 - **Colors**: near-white paper (#fbfbfa), a warmer gray sidebar (#f4f4f2), ink (#1d1d1c), a
   gray-gold accent (#978d79) for done, today and timers, and a muted red (#a85a50) for late.
   Nothing yellow. Lists show their emoji, their symbol in their color, or a dot.
+- **Any color** (`AnyColor`, `AnyColorButton`): every color chooser (list, sublist, task) ends with a palette icon,
+  each color menu with "other…", opening the Mac's color panel; a pick is one undo step (sent on letting go).
 - **Quiet, like Notes**: plain word buttons and hairline rules. Always light.
 - **Icons and a few words**, never paragraphs: every description in the app is an SF Symbol and a short phrase.
 - **Quick, small animations** (0.2–0.4s): a check pops and fades out, new rows slide in, counts roll.

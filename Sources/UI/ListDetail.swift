@@ -85,7 +85,7 @@ struct ListDetail: View {
         DetailRow(label: "color", icon: "circle") {
             VStack(alignment: .leading, spacing: 6) {
                 Flow(spacing: 4) {
-                    ForEach(ListModel.palette, id: \.self) { hex in
+                    ForEach(ListModel.palette(with: list.color), id: \.self) { hex in
                         Circle().fill(Theme.color(hex: hex)).frame(width: 13, height: 13)
                             .padding(2.5)
                             .overlay(Circle().strokeBorder(Theme.ink.opacity(list.color == hex ? 0.6 : 0), lineWidth: 1.2))
@@ -93,6 +93,7 @@ struct ListDetail: View {
                             .onTapGesture { model.setColor(hex, list: list.id) }
                             .help(ListModel.colorName(hex))
                     }
+                    AnyColorButton(current: list.color) { model.setColor($0, list: list.id) }
                 }
                 let own = model.snap.tasks.filter { $0.listId == list.id && $0.color != nil }.count
                 if own > 0 {
@@ -217,7 +218,7 @@ struct SublistColors: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Flow(spacing: 4) {
-                ForEach(ListModel.palette, id: \.self) { hex in
+                ForEach(ListModel.palette(with: chosen), id: \.self) { hex in
                     Circle().fill(Theme.color(hex: hex)).frame(width: 13, height: 13)
                         .padding(2.5)
                         .overlay(Circle().strokeBorder(Theme.ink.opacity(chosen == hex ? 0.6 : 0), lineWidth: 1.2))
@@ -225,6 +226,7 @@ struct SublistColors: View {
                         .onTapGesture { pick(hex) }
                         .help(ListModel.colorName(hex))
                 }
+                AnyColorButton(current: chosen) { pick($0) }
             }
             .frame(width: 6 * 18)
             if chosen != nil { Quiet(label: "none", size: 12.5) { pick(nil) } }

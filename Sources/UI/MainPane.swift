@@ -226,6 +226,7 @@ struct ViewMenu: View {
                     ForEach(ListModel.palette, id: \.self) { color in
                         Button(color == list.color ? "● " + ListModel.colorName(color) : ListModel.colorName(color)) { model.setColor(color, list: id) }
                     }
+                    Button(ListModel.palette.contains(list.color) ? "other…" : "● other…") { AnyColor.pick(list.color) { model.setColor($0, list: id) } }
                     Divider()
                     Button("every task in it this color") { model.listColorEverywhere(id) }
                 }
@@ -686,6 +687,10 @@ struct GroupHeading: View {
                         ForEach(ListModel.palette, id: \.self) { color in
                             let own = model.snap.list(list)?.project(project)?.color
                             Button(color == own ? "● " + ListModel.colorName(color) : ListModel.colorName(color)) { model.setProjectColor(color, project: project, in: list) }
+                        }
+                        let own = model.snap.list(list)?.project(project)?.color
+                        Button(own.map { !ListModel.palette.contains($0) } == true ? "● other…" : "other…") {
+                            AnyColor.pick(own) { model.setProjectColor($0, project: project, in: list) }
                         }
                         Divider()
                         Button("none") { model.setProjectColor(nil, project: project, in: list) }

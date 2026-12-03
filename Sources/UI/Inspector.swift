@@ -214,6 +214,7 @@ struct TaskDetail: View {
                         .contentShape(Circle())
                         .onTapGesture { model.setColor(task.color == hex ? nil : hex, task: task.id) }
                 }
+                AnyColorButton(size: 12, current: task.color) { model.setColor($0, task: task.id) }
                 if task.color != nil {
                     Quiet(label: "list's", size: 12.5) { model.setColor(nil, task: task.id) }
                 }

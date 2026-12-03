@@ -1406,7 +1406,9 @@ final class AppModel: ObservableObject {
     func colorChoices(_ task: TaskModel) -> [String] {
         let base = snap.list(task.listId).flatMap { $0.isSpecial ? nil : $0.color }
         let shades = base.map { [ListModel.shade($0, 0.45), $0, ListModel.shade($0, -0.3)] } ?? []
-        return shades + ListModel.palette.filter { $0 != base }
+        let choices = shades + ListModel.palette.filter { $0 != base }
+        guard let own = task.color, !choices.contains(own) else { return choices }
+        return choices + [own]
     }
 
     func setColor(_ color: String, list id: String) { store.change("color") { $0.updateList(id, color: color) } }

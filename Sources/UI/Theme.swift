@@ -366,6 +366,49 @@ enum Keys {
     }
 }
 
+/// Any color at all, from the Mac's color panel: `apply` gets "#rrggbb" each time one's let go of
+/// (not while it's dragged, so a pick is one undo step).
+@MainActor enum AnyColor {
+    @MainActor private final class Target: NSObject {
+        let apply: (String) -> Void
+        init(_ apply: @escaping (String) -> Void) { self.apply = apply }
+        @objc func picked(_ panel: NSColorPanel) {
+            guard let c = panel.color.usingColorSpace(.sRGB) else { return }
+            let part = { (x: CGFloat) in Int((min(max(x, 0), 1) * 255).rounded()) }
+            apply(String(format: "#%02x%02x%02x", part(c.redComponent), part(c.greenComponent), part(c.blueComponent)))
+        }
+    }
+    /// The panel doesn't keep its target.
+    private static var target: Target?
+
+    static func pick(_ current: String?, apply: @escaping (String) -> Void) {
+        Keys.letGo() // else the text being typed takes the color too
+        let panel = NSColorPanel.shared
+        panel.showsAlpha = false
+        panel.isContinuous = false
+        if let current { panel.color = NSColor(Theme.color(hex: current)) } // before the target, so it isn't sent
+        target = Target(apply)
+        panel.setTarget(target)
+        panel.setAction(#selector(Target.picked))
+        panel.orderFront(nil)
+    }
+}
+
+/// The way to any color, after a row of swatches.
+struct AnyColorButton: View {
+    var size: CGFloat = 13
+    let current: String?
+    let apply: (String) -> Void
+
+    var body: some View {
+        Image(systemName: "paintpalette").font(.system(size: size - 1)).foregroundStyle(Theme.secondary)
+            .frame(width: size, height: size).padding(2.5)
+            .contentShape(Rectangle())
+            .onTapGesture { AnyColor.pick(current, apply: apply) }
+            .help("any color")
+    }
+}
+
 /// A task's box: a ring, gold and ticked once it's done (as Notes' checklists are). Late doesn't
 /// change it: late is said quietly, on the date alone.
 struct CheckCircle: View {

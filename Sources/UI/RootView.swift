@@ -532,6 +532,7 @@ struct SidebarRow: View {
                     ForEach(ListModel.palette, id: \.self) { color in
                         Button(color == list.color ? "● " + colorName(color) : colorName(color)) { model.setColor(color, list: id) }
                     }
+                    Button(ListModel.palette.contains(list.color) ? "other…" : "● other…") { AnyColor.pick(list.color) { model.setColor($0, list: id) } }
                     Divider()
                     Button("every task in it this color") { model.listColorEverywhere(id) }
                 }
