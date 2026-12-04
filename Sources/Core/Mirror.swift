@@ -28,6 +28,7 @@ enum Mirror {
         let inbox = snap.tasks.filter { !$0.done && $0.listId == ListModel.inbox }.count
         lines.append("> as of \(today): \(dueToday) due today, \(late) late, \(inbox) in the inbox.")
         lines.append("")
+        let shown = Dictionary(grouping: snap.tasks.filter { !$0.done || ($0.doneAt ?? .distantPast) > recent }, by: \.listId)
         for list in snap.sidebarOrder {
             lines.append("## \(list.displayName) {l:\(list.id)}")
             var about: [String] = []
@@ -37,7 +38,7 @@ enum Mirror {
             for line in list.notes.split(separator: "\n", omittingEmptySubsequences: false) where !list.notes.isEmpty {
                 lines.append("> " + line)
             }
-            let tasks = snap.tasks.filter { $0.listId == list.id && (!$0.done || ($0.doneAt ?? .distantPast) > recent) }
+            let tasks = shown[list.id] ?? []
             for section in list.sections {
                 let inSection = tasks.filter { $0.sectionId == section.id }
                     .sorted { a, b in a.done != b.done ? !a.done : (a.order, a.createdAt, a.id) < (b.order, b.createdAt, b.id) }

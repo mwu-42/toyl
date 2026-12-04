@@ -467,6 +467,8 @@ extension Actions {
     /// `/group school`, `/filter #cs due:week`, `/timer 25m`): that's made, not a task. What was
     /// made (said, and as JSON); nil when it isn't one.
     static func command(_ text: String) throws -> (said: String, json: [String: Any])? {
+        // Not a slash word: no need to read the list to know (Quick.command's own first test).
+        guard text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("/") else { return nil }
         let snap = try snapshot()
         guard let command = Quick.command(text, lists: snap.lists, weekStart: snap.weekStart) else { return nil }
         switch command {
