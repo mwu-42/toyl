@@ -386,7 +386,8 @@ enum Keys {
         let panel = NSColorPanel.shared
         panel.showsAlpha = false
         panel.isContinuous = false
-        if let current { panel.color = NSColor(Theme.color(hex: current)) } // before the target, so it isn't sent
+        panel.setTarget(nil) // so the last one picked for doesn't take this color
+        if let current { panel.color = NSColor(Theme.color(hex: current)) }
         target = Target(apply)
         panel.setTarget(target)
         panel.setAction(#selector(Target.picked))
