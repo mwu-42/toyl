@@ -133,7 +133,7 @@ final class AppModel: ObservableObject {
         banner = nil
         let missing = deleted.filter { snap.task($0.id) == nil }
         guard !missing.isEmpty else { return }
-        withAnimation(.snappy(duration: 0.25)) {
+        withAnimation(.flow) {
             store.change("undo delete") { doc in for item in missing where doc[task: item.id] == nil { doc[task: item.id] = item.entry } }
         }
         selection = Set(missing.map(\.id))
@@ -363,7 +363,7 @@ final class AppModel: ObservableObject {
 
     func setView(_ mode: ViewMode, for place: Place) {
         guard place != .timers else { return }
-        withAnimation(.snappy(duration: 0.25)) { views[place.key] = mode.rawValue }
+        withAnimation(.flow) { views[place.key] = mode.rawValue }
         defaults.set(views, forKey: "views")
         addingTo = nil
         pruneSelection()
@@ -530,7 +530,7 @@ final class AppModel: ObservableObject {
         let q = Quick.parse(text, lists: snap.lists, weekStart: snap.weekStart)
         let draft = filed(q, under: group)
         var id = ""
-        withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+        withAnimation(.flow) {
             id = store.add(draft)
             selection = [id]
             anchor = id
@@ -564,7 +564,7 @@ final class AppModel: ObservableObject {
             return draft
         }
         let ids = drafts.map { _ in UID.make() }
-        withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+        withAnimation(.flow) {
             store.change("add \(ids.count)") { doc in
                 if let list, let project, let name = home?.newProject { doc.addProject(to: list, name: name, id: project) }
                 // Each at the top, the last first, so they read as the note did.
@@ -703,7 +703,7 @@ final class AppModel: ObservableObject {
                 var draft = found.draft
                 if draft.newListName != nil { draft.newListId = UID.make() }
                 var id = ""
-                withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) { id = store.add(draft) }
+                withAnimation(.flow) { id = store.add(draft) }
                 if !quiet { reveal(task: id) }
                 banner = "pulled “" + found.title + "” from " + found.source
                     + (draft.due.map { " · " + Format.day($0) + (draft.time.map { " " + Format.time($0) } ?? "") } ?? "")
@@ -723,7 +723,7 @@ final class AppModel: ObservableObject {
             return (UID.make(), draft)
         }
         if !drafts.isEmpty {
-            withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+            withAnimation(.flow) {
                 store.change("pull") { doc in for (id, draft) in drafts { _ = doc.addTask(draft, id: id) } }
             }
         }
@@ -843,7 +843,7 @@ final class AppModel: ObservableObject {
             let sorted = await Actions.sortInbox(snap, ask: ask)
             sorting = false
             let moves = sorted.suggestions.filter { $0.list != nil }
-            if !moves.isEmpty { withAnimation(.easeInOut(duration: 0.3)) { applyAutosort(sorted.suggestions) } }
+            if !moves.isEmpty { withAnimation(.flow) { applyAutosort(sorted.suggestions) } }
             banner = moves.isEmpty ? "no list fits these yet" : "sorted \(moves.count)" + (sorted.left.isEmpty ? "" : " · \(sorted.left.count) left")
         }
     }
@@ -970,20 +970,20 @@ final class AppModel: ObservableObject {
         guard !tasks.isEmpty else { return }
         let changingMind = ids.filter { completing.contains($0) }
         if !changingMind.isEmpty {
-            withAnimation(.easeOut(duration: 0.15)) { completing.subtract(changingMind) }
+            withAnimation(.glide) { completing.subtract(changingMind) }
             return
         }
         if tasks.allSatisfy(\.done) {
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { store.toggle(ids) }
+            withAnimation(.flow) { store.toggle(ids) }
             return
         }
         let checking = tasks.filter { !$0.done }.map(\.id)
-        withAnimation(.spring(response: 0.22, dampingFraction: 0.5)) { completing.formUnion(checking) }
+        withAnimation(.pop) { completing.formUnion(checking) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.42) { [weak self] in
             guard let self else { return }
             let still = checking.filter { self.completing.contains($0) }
             guard !still.isEmpty else { return }
-            withAnimation(.easeInOut(duration: 0.24)) {
+            withAnimation(.flow) {
                 self.store.toggle(still)
                 self.completing.subtract(still)
             }
@@ -1011,7 +1011,7 @@ final class AppModel: ObservableObject {
         guard !ids.isEmpty else { return }
         let after = visible.drop { !ids.contains($0.id) }.first { !ids.contains($0.id) }?.id
         let kept = store.entries(ids)
-        withAnimation(.easeInOut(duration: 0.22)) {
+        withAnimation(.flow) {
             store.delete(ids)
             selection = after.map { [$0] } ?? []
             anchor = after
@@ -1039,7 +1039,7 @@ final class AppModel: ObservableObject {
         var days: [String: String] = [:]
         for id in ids ?? targets { if let day = snap.task(id)?.postponed(at: now) { days[id] = day } }
         guard !days.isEmpty else { return }
-        withAnimation(.easeInOut(duration: 0.22)) {
+        withAnimation(.flow) {
             store.update(Array(days.keys), "postpone") { [self] task in
                 var p = TaskPatch()
                 p.due = .some(days[task.id] ?? task.due)
@@ -1068,7 +1068,7 @@ final class AppModel: ObservableObject {
     func toggleSomeday(_ ids: [String]? = nil) {
         let ids = ids ?? targets
         let put = !ids.compactMap { snap.task($0) }.allSatisfy(\.someday)
-        withAnimation(.easeInOut(duration: 0.22)) {
+        withAnimation(.flow) {
             store.update(ids, put ? "to ideas" : "out of ideas") { _ in var p = TaskPatch(); p.someday = put; return p }
         }
     }
@@ -1083,7 +1083,7 @@ final class AppModel: ObservableObject {
             items.append(ActionItem("add subtask") { [weak self] in
                 leave(true)
                 self?.selection = [id]
-                withAnimation(.snappy(duration: 0.2)) { self?.addingSublist = id }
+                withAnimation(.flow) { self?.addingSublist = id }
             })
         }
         items.append(ActionItem("duplicate") { [weak self] in
@@ -1102,7 +1102,7 @@ final class AppModel: ObservableObject {
         let made = ids.filter { snap.task($0) != nil }.map { ($0, UID.make()) }
         guard !made.isEmpty else { return }
         let now = Date()
-        withAnimation(.snappy(duration: 0.25)) {
+        withAnimation(.flow) {
             store.change(made.count > 1 ? "duplicate \(made.count)" : "duplicate") { doc in
                 for (id, copy) in made { doc.duplicateTask(id, as: copy, now: now) }
             }
@@ -1132,7 +1132,7 @@ final class AppModel: ObservableObject {
         if edit.someday { p.someday = true }
         letGoOfFollowing(&p, current)
         if !p.isEmpty {
-            withAnimation(.easeInOut(duration: 0.22)) { store.update(id, edit.says ? "change" : "rename", p) }
+            withAnimation(.flow) { store.update(id, edit.says ? "change" : "rename", p) }
         }
         if let ask = edit.timer, let task = snap.task(id) {
             timer(task, minutes: ask.minutes.map(Double.init), stopwatch: ask.stopwatch)
@@ -1166,7 +1166,7 @@ final class AppModel: ObservableObject {
             p.addTags = [tag]
             name = "tag"
         }
-        withAnimation(.snappy(duration: 0.22)) { store.update(id, name, p) }
+        withAnimation(.flow) { store.update(id, name, p) }
     }
 
     /// A day or time set by hand on a task that follows a calendar event: it lets go of the event (else
@@ -1179,7 +1179,7 @@ final class AppModel: ObservableObject {
     /// Starts a timer on a task: a countdown of `minutes` (none said: till its deadline within the
     /// week, following it, else its own length, else the usual), or a stopwatch.
     func timer(_ task: TaskModel, minutes: Double? = nil, stopwatch: Bool = false) {
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { timers.start(task: task, minutes: minutes, stopwatch: stopwatch) }
+        withAnimation(.pop) { timers.start(task: task, minutes: minutes, stopwatch: stopwatch) }
     }
 
     func move(_ ids: [String]? = nil, to list: String, section: String? = nil) {
@@ -1220,7 +1220,7 @@ final class AppModel: ObservableObject {
                 // One already in the list keeps its section (in progress stays in progress).
                 let sections = ids.map { id in snap.task(id).flatMap { $0.listId == list ? $0.sectionId : nil } ?? section }
                 // One undo step: where they go, and the sublist they join (or leave).
-                withAnimation(.snappy(duration: 0.25)) {
+                withAnimation(.flow) {
                     store.change("move") { doc in
                         for (id, section) in zip(ids, sections) { doc.place([id], list: list, section: section, before: before) }
                         if let project {
@@ -1253,7 +1253,7 @@ final class AppModel: ObservableObject {
                 guard !drafts.isEmpty else { continue }
                 let ids = drafts.map { _ in UID.make() }
                 let section = section ?? snap.list(list)?.firstSection ?? ""
-                withAnimation(.snappy(duration: 0.25)) {
+                withAnimation(.flow) {
                     store.change(drafts.count == 1 ? "add" : "add \(drafts.count)") { doc in
                         for (draft, id) in zip(drafts, ids) { _ = doc.addTask(draft, id: id) }
                         // Where the line showed (else at the end), for the ones going in here.
@@ -1273,7 +1273,7 @@ final class AppModel: ObservableObject {
     @discardableResult
     func newList(_ name: String = "new list", group: String? = nil, rename: Bool = true, navigate: Bool = true) -> String {
         let id = UID.make()
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { store.change("new list") { $0.addList(name: name, group: group, id: id) } }
+        withAnimation(.flow) { store.change("new list") { $0.addList(name: name, group: group, id: id) } }
         guard navigate else { return id }
         place = .list(id)
         if rename { renaming = "list:" + id }
@@ -1354,13 +1354,13 @@ final class AppModel: ObservableObject {
         guard !text.isEmpty else { return }
         let id = UID.make()
         let now = Date()
-        withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+        withAnimation(.flow) {
             store.change("journal") { $0.addJournal(text, day: day, importance: importance, id: id, now: now) }
         }
     }
 
     func updateJournal(_ id: String, text: String? = nil, day: String? = nil, importance: Int? = nil) {
-        withAnimation(.snappy(duration: 0.22)) {
+        withAnimation(.flow) {
             store.change(text != nil ? "journal words" : day != nil ? "journal day" : "importance") {
                 $0.updateJournal(id, text: text, day: day, importance: importance)
             }
@@ -1368,7 +1368,7 @@ final class AppModel: ObservableObject {
     }
 
     func deleteJournal(_ id: String) {
-        withAnimation(.easeInOut(duration: 0.22)) { store.change("delete") { $0.deleteJournal(id) } }
+        withAnimation(.flow) { store.change("delete") { $0.deleteJournal(id) } }
         banner = "deleted"
     }
 
@@ -1382,7 +1382,7 @@ final class AppModel: ObservableObject {
 
     /// A sublist put inside another (or, nil, out to the top): one step.
     func nestProject(_ id: String, in list: String, under parent: String?) {
-        withAnimation(.snappy(duration: 0.25)) { store.change(parent == nil ? "out of the sublist" : "into the sublist") { $0.nestProject(id, in: list, under: parent) } }
+        withAnimation(.flow) { store.change(parent == nil ? "out of the sublist" : "into the sublist") { $0.nestProject(id, in: list, under: parent) } }
     }
 
     /// A sublist's own color (nil: none).
@@ -1395,7 +1395,7 @@ final class AppModel: ObservableObject {
     func foldList(_ source: String, into target: String, under parent: String? = nil) {
         guard source != target, let from = snap.list(source), !from.isSpecial, let into = snap.list(target), !into.isDump else { return }
         let id = UID.make()
-        withAnimation(.snappy(duration: 0.3)) {
+        withAnimation(.flow) {
             store.change("into “\(into.displayName)”") { $0.foldList(source, into: target, under: parent, id: id) }
         }
         if place == .list(source) { place = target == ListModel.inbox ? .inbox : .list(target) }
@@ -1444,7 +1444,7 @@ final class AppModel: ObservableObject {
     @discardableResult
     func newProject(in list: String, name: String = "new sublist", rename: Bool = true, navigate: Bool = true) -> String {
         let id = UID.make()
-        withAnimation(.snappy(duration: 0.25)) { store.change("new sublist") { $0.addProject(to: list, name: name, id: id) } }
+        withAnimation(.flow) { store.change("new sublist") { $0.addProject(to: list, name: name, id: id) } }
         guard navigate else { return id }
         if place != .list(list), list != ListModel.inbox || place != .inbox { place = list == ListModel.inbox ? .inbox : .list(list) }
         setGroup(.project, for: place)
@@ -1458,7 +1458,7 @@ final class AppModel: ObservableObject {
         let project = UID.make()
         let ids = task.subtasks.map { _ in UID.make() }
         let list = task.listId
-        withAnimation(.snappy(duration: 0.3)) {
+        withAnimation(.flow) {
             store.change("into a project") { $0.makeProject(from: taskId, id: project, taskIds: ids) }
             place = list == ListModel.inbox ? .inbox : .list(list)
             setGroup(.project, for: place)
@@ -1474,13 +1474,13 @@ final class AppModel: ObservableObject {
     }
 
     func deleteProject(_ id: String, in list: String) {
-        withAnimation(.snappy(duration: 0.25)) { store.change("delete project") { $0.deleteProject(id, in: list) } }
+        withAnimation(.flow) { store.change("delete project") { $0.deleteProject(id, in: list) } }
     }
 
     /// Puts tasks in a project (nil: in none). They're moved into its list if they aren't in it.
     func setProject(_ project: String?, list: String, for ids: [String]? = nil) {
         let ids = ids ?? targets
-        withAnimation(.snappy(duration: 0.25)) {
+        withAnimation(.flow) {
             store.update(ids, project == nil ? "no sublist" : "sublist") { _ in
                 var p = TaskPatch()
                 p.listId = list
@@ -1505,7 +1505,7 @@ final class AppModel: ObservableObject {
     /// (`.some(nil)`: out of any group).
     func moveList(_ id: String, before: String?, group: String??) {
         guard id != before else { return }
-        withAnimation(.snappy(duration: 0.25)) {
+        withAnimation(.flow) {
             store.change("move list") { doc in
                 if let group { doc.updateList(id, group: .some(group)) }
                 doc.moveList(id, before: before)
@@ -1515,17 +1515,17 @@ final class AppModel: ObservableObject {
 
     func moveGroup(_ id: String, before: String?) {
         guard id != before else { return }
-        withAnimation(.snappy(duration: 0.25)) { store.change("move group") { $0.moveGroup(id, before: before) } }
+        withAnimation(.flow) { store.change("move group") { $0.moveGroup(id, before: before) } }
     }
 
     func moveFilter(_ id: String, before: String?) {
         guard id != before else { return }
-        withAnimation(.snappy(duration: 0.25)) { store.change("move filter") { $0.moveFilter(id, before: before) } }
+        withAnimation(.flow) { store.change("move filter") { $0.moveFilter(id, before: before) } }
     }
 
     func moveProject(_ id: String, in list: String, before: String?) {
         guard id != before else { return }
-        withAnimation(.snappy(duration: 0.25)) { store.change("move project") { $0.moveProject(id, in: list, before: before) } }
+        withAnimation(.flow) { store.change("move project") { $0.moveProject(id, in: list, before: before) } }
     }
 
     /// One of the fixed places, before another (or last).
@@ -1533,7 +1533,7 @@ final class AppModel: ObservableObject {
         guard place != before, placeOrder.contains(place) else { return }
         var order = placeOrder.filter { $0 != place }
         order.insert(place, at: before.flatMap { order.firstIndex(of: $0) } ?? order.count)
-        withAnimation(.snappy(duration: 0.25)) { placeOrder = order }
+        withAnimation(.flow) { placeOrder = order }
     }
 
     /// Tasks dragged to a spot in what's shown: before `before` (else at the end of `group`), by
@@ -1594,7 +1594,7 @@ final class AppModel: ObservableObject {
             let project: String?? = byProject ? .some(group.projectId) : task.listId != list ? .some(nil) : nil
             moves.append((task.id, list, section, next, project))
         }
-        withAnimation(.snappy(duration: 0.25)) {
+        withAnimation(.flow) {
             store.change("move") { doc in
                 for run in freeze { doc.place(run.ids, list: run.list, section: run.section, before: nil) }
                 for move in moves {
@@ -1630,7 +1630,7 @@ final class AppModel: ObservableObject {
         var items = (source == task ? from.subtasks : to.subtasks).filter { $0.id != item }
         items.insert(moving, at: before.flatMap { b in items.firstIndex { $0.id == b } } ?? items.count)
         let remaining = from.subtasks.filter { $0.id != item }
-        withAnimation(.snappy(duration: 0.22)) {
+        withAnimation(.flow) {
             store.change("move sublist item") { doc in
                 if source != task {
                     var p = TaskPatch()
@@ -1756,7 +1756,7 @@ final class AppModel: ObservableObject {
         guard panel != target, let to = panelOrder.firstIndex(of: target) else { return }
         var order = panelOrder.filter { $0 != panel }
         order.insert(panel, at: min(to, order.count))
-        withAnimation(.snappy(duration: 0.25)) { panelOrder = order }
+        withAnimation(.flow) { panelOrder = order }
     }
 
     /// Moves `panel` one place left (-1) or right (+1).
@@ -1766,7 +1766,7 @@ final class AppModel: ObservableObject {
         guard to != from else { return }
         var order = panelOrder
         order.swapAt(from, to)
-        withAnimation(.snappy(duration: 0.25)) { panelOrder = order }
+        withAnimation(.flow) { panelOrder = order }
     }
 
     /// Zooms the calendar's hours in (+1) or out (-1), or back to the usual (0).
@@ -1791,7 +1791,7 @@ final class AppModel: ObservableObject {
     /// Shows or hides a panel (the page, the description, the calendar). The last one showing
     /// can't go: hiding it brings the page back.
     func setShown(_ panel: Panel, _ on: Bool) {
-        withAnimation(.snappy(duration: 0.25)) {
+        withAnimation(.flow) {
             switch panel {
             case .tasks: showTasks = on
             case .calendar: showCalendar = on
@@ -1812,7 +1812,7 @@ final class AppModel: ObservableObject {
             if item.hasPrefix("toyl:") {
                 let ids = item.dropFirst(5).split(separator: ",").map(String.init).filter { snap.task($0) != nil }
                 guard !ids.isEmpty else { continue }
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                withAnimation(.flow) {
                     store.update(ids, time == nil ? "reschedule" : "time") { [self] task in
                         var p = TaskPatch()
                         p.due = .some(day)
@@ -1839,7 +1839,7 @@ final class AppModel: ObservableObject {
     @discardableResult
     func linkEvent(_ items: [String], to taskId: String) -> Bool {
         guard let item = items.first(where: { $0.hasPrefix("toyl-event:") }) else { return false }
-        let linked = withAnimation(.snappy(duration: 0.25)) { calendar.link(String(item.dropFirst(11)), to: taskId) }
+        let linked = withAnimation(.flow) { calendar.link(String(item.dropFirst(11)), to: taskId) }
         if linked {
             selection = [taskId]
             anchor = taskId
@@ -1900,13 +1900,13 @@ final class AppModel: ObservableObject {
                     self.editing = nil
                     self.selection = [id]
                     self.anchor = id
-                    withAnimation(.snappy(duration: 0.25)) { self.showDay(due) }
+                    withAnimation(.flow) { self.showDay(due) }
                     return true
                 }
                 if triple, let id = self.hoveredTask, let task = self.snap.task(id), !task.done {
                     self.editing = nil
                     self.selection = [id]
-                    withAnimation(.snappy(duration: 0.2)) { self.addingSublist = id }
+                    withAnimation(.flow) { self.addingSublist = id }
                     return true
                 }
                 self.clickedOff(event, in: window)
@@ -1961,7 +1961,7 @@ final class AppModel: ObservableObject {
             return true
         case 53: // escape
             if addingTo != nil || addingSublist != nil {
-                withAnimation(.snappy(duration: 0.2)) { addingTo = nil; addingSublist = nil }
+                withAnimation(.flow) { addingTo = nil; addingSublist = nil }
             } else if !selection.isEmpty {
                 selection = []
             } else if !filter.isEmpty {
@@ -2034,7 +2034,7 @@ final class AppModel: ObservableObject {
             guard track.sideways == true else { return false }
             swallowMomentum = true
             let offset = swipe?.offset ?? track.dx
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) { swipe = nil }
+            withAnimation(.flow) { swipe = nil }
             let running = timers.timer(for: track.id)
             if offset >= Self.swipeHardReach {
                 // In progress, and a timer: its length chosen (as a soft swipe left).
@@ -2045,7 +2045,7 @@ final class AppModel: ObservableObject {
             } else if offset > -Self.swipeHardReach {
                 if offset <= -Self.swipeReach {
                     if let running {
-                        withAnimation(.snappy(duration: 0.2)) { timers.stop(running.id) }
+                        withAnimation(.flow) { timers.stop(running.id) }
                     } else if let task = snap.task(track.id), !task.done {
                         // A timer, its length chosen: the usual ones, minutes typed, or a stopwatch.
                         selection = [task.id]
@@ -2054,7 +2054,7 @@ final class AppModel: ObservableObject {
                 }
             } else {
                 let kept = store.entries([track.id])
-                withAnimation(.easeInOut(duration: 0.22)) { store.delete([track.id]) }
+                withAnimation(.flow) { store.delete([track.id]) }
                 selection.remove(track.id)
                 saidDeleted("deleted", kept)
             }
@@ -2068,7 +2068,7 @@ final class AppModel: ObservableObject {
     func toggleInProgress(_ id: String) {
         guard let task = snap.task(id), let list = snap.list(task.listId) else { return }
         let progress = list.sections.first { $0.name.lowercased() == "in progress" }
-        withAnimation(.snappy(duration: 0.25)) {
+        withAnimation(.flow) {
             if let progress, task.sectionId == progress.id {
                 let back = list.sections.first { $0.id != progress.id }?.id ?? list.firstSection
                 store.update(id, "out of in progress", { var p = TaskPatch(); p.listId = list.id; p.sectionId = back; return p }())
@@ -2097,7 +2097,7 @@ final class AppModel: ObservableObject {
             if made[task.listId] == nil { made[task.listId] = UID.make() }
         }
         let snap = self.snap
-        withAnimation(.snappy(duration: 0.25)) {
+        withAnimation(.flow) {
             store.change(tasks.count == 1 ? "in progress" : "in progress \(tasks.count)") { doc in
                 for (list, section) in made { _ = doc.addSection(to: list, name: "in progress", id: section) }
                 for task in tasks {
@@ -2115,7 +2115,7 @@ final class AppModel: ObservableObject {
     func newSublist(for taskId: String) {
         guard let task = snap.task(taskId) else { return }
         let id = UID.make()
-        withAnimation(.snappy(duration: 0.25)) {
+        withAnimation(.flow) {
             store.change("new sublist") { doc in
                 doc.addProject(to: task.listId, name: "new sublist", id: id)
                 var p = TaskPatch()

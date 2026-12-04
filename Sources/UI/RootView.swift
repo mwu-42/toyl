@@ -14,7 +14,7 @@ struct RootView: View {
                     .background(Theme.sidebar)
                     .opacity(model.closingPanel == "sidebar" ? 0.35 : 1)
                 PanelDivider(width: $model.sidebarWidth, range: 180...380, grows: .right, standard: 238,
-                             closing: closing("sidebar")) { withAnimation(.snappy(duration: 0.25)) { model.showSidebar = false } }
+                             closing: closing("sidebar")) { withAnimation(.flow) { model.showSidebar = false } }
             }
             ForEach(Array(shown.enumerated()), id: \.element) { index, panel in
                 if index > 0 { divider(between: shown[index - 1], and: panel, tasksRight: (model.fillingPanel.flatMap { shown.firstIndex(of: $0) } ?? 0) >= index) }
@@ -114,7 +114,7 @@ struct PanelGrip: View {
                 .frame(width: 44, height: 18)
                 .background(Capsule().fill(targeted ? Theme.selection : hovering ? Theme.hover : .clear))
                 .contentShape(Rectangle())
-                .onHover { hovering = $0 }
+                .hover($hovering)
                 .toylDrag(model, "toyl-panel:" + panel.rawValue) {
                     Text(panel.name).font(Theme.font(14)).padding(.horizontal, 10).padding(.vertical, 4)
                         .background(Capsule().fill(Theme.field))
@@ -129,7 +129,7 @@ struct PanelGrip: View {
                         ForEach(hidden, id: \.self) { other in Button("show \(other.name)") { model.setShown(other, true) } }
                     }
                     Divider()
-                    Button("page, description, calendar") { withAnimation(.snappy(duration: 0.25)) { model.panelOrder = Panel.standard } }
+                    Button("page, description, calendar") { withAnimation(.flow) { model.panelOrder = Panel.standard } }
                 }
                 .help("drag to move \(panel.name)")
         }
@@ -181,7 +181,7 @@ struct PanelDivider: View {
                     .frame(width: 9)
                     .contentShape(Rectangle())
                     .pointerStyle(.columnResize)
-                    .onHover { hovering = $0 }
+                    .hover($hovering)
                     .gesture(
                         DragGesture(minimumDistance: 1, coordinateSpace: .global)
                             .onChanged { drag in
@@ -190,7 +190,7 @@ struct PanelDivider: View {
                                 let moved = grows == .right ? drag.translation.width : -drag.translation.width
                                 let wanted = start + moved
                                 let shutting = close != nil && wanted < range.lowerBound - Self.closeReach
-                                if closing?.wrappedValue != shutting { withAnimation(.easeOut(duration: 0.15)) { closing?.wrappedValue = shutting } }
+                                if closing?.wrappedValue != shutting { withAnimation(.glide) { closing?.wrappedValue = shutting } }
                                 width = min(max(wanted, range.lowerBound), range.upperBound)
                             }
                             .onEnded { _ in
@@ -203,7 +203,7 @@ struct PanelDivider: View {
                                 from = nil
                             }
                     )
-                    .onTapGesture(count: 2) { withAnimation(.snappy(duration: 0.2)) { width = standard } }
+                    .onTapGesture(count: 2) { withAnimation(.flow) { width = standard } }
             }
             .zIndex(1)
     }
@@ -342,7 +342,7 @@ struct GroupHeader: View {
         .padding(.top, 16)
         .padding(.bottom, 3)
         .contentShape(Rectangle())
-        .onHover { hovering = $0 }
+        .hover($hovering)
         .gesture(TapGesture(count: 2).onEnded { model.renaming = "group:" + group.id }
             .exclusively(before: TapGesture().onEnded {
                 if folded { model.collapsedGroups.remove(group.id) } else { model.collapsedGroups.insert(group.id) }
@@ -399,7 +399,7 @@ struct SidebarRow: View {
             } else if shown > 0 {
                 Text("\(shown)").font(Theme.font(13.5)).foregroundStyle(Theme.faint)
                     .contentTransition(.numericText())
-                    .animation(.snappy(duration: 0.25), value: shown)
+                    .animation(.flow, value: shown)
             }
         }
         .padding(.leading, 10 + indent)
@@ -410,7 +410,7 @@ struct SidebarRow: View {
                 .fill(targeted ? Theme.selectionFocused : selected ? Theme.selection : hovering ? Theme.hover : .clear)
         )
         .contentShape(Rectangle())
-        .onHover { hovering = $0 }
+        .hover($hovering)
         .onTapGesture {
             let wasOpen = model.place == place
             let again = DoubleClick.second("sidebar:" + place.key) && wasOpen

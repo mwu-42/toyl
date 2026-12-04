@@ -281,7 +281,7 @@ final class Store: ObservableObject {
                     if !found.isSame(as: self.doc) {
                         self.doc = found
                         // What an agent, the command line or Oyl changed eases in.
-                        withAnimation(.easeOut(duration: 0.22)) { self.snap = Snapshot(found) }
+                        withAnimation(.flow) { self.snap = Snapshot(found) }
                         for told in self.onChange { told(self.snap) }
                         // Oyl saves straight to the file: toyl.md catches up.
                         if Mirror.isEdited(folder: disk.folder) == false { self.syncFile() }

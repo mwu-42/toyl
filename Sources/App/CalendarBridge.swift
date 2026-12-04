@@ -158,7 +158,7 @@ final class CalendarBridge: ObservableObject {
         said[id] = on
         defaults.set(said, forKey: "calendar.shown")
         // Every calendar's events are here already: it shows (or goes) at once.
-        withAnimation(.easeOut(duration: 0.2)) { shownIds = Set(calendars.filter(isShown).map(\.id)) }
+        withAnimation(.flow) { shownIds = Set(calendars.filter(isShown).map(\.id)) }
         writeSnapshot()
     }
 

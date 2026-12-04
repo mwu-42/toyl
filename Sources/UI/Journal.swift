@@ -64,7 +64,7 @@ struct JournalPage: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 28)
         .padding(.bottom, 16)
-        .animation(.easeOut(duration: 0.15), value: text.isEmpty)
+        .animation(.glide, value: text.isEmpty)
     }
 
     private func file() {
@@ -83,7 +83,7 @@ struct JournalPage: View {
                 if let picked = model.journalDay {
                     HStack(spacing: 10) {
                         Text(Format.longDay(picked)).font(Theme.font(14, bold: true))
-                        Quiet(label: "every day", size: 13) { withAnimation(.snappy(duration: 0.2)) { model.journalDay = nil } }
+                        Quiet(label: "every day", size: 13) { withAnimation(.flow) { model.journalDay = nil } }
                         Spacer()
                     }
                     .padding(.horizontal, 4)
@@ -277,7 +277,7 @@ struct JournalMonth: View {
                     .frame(maxWidth: .infinity, minHeight: 40)
                     .background(RoundedRectangle(cornerRadius: 6).fill(picked ? Theme.selection : Color.clear))
                     .contentShape(Rectangle())
-                    .onTapGesture { withAnimation(.snappy(duration: 0.2)) { model.journalDay = picked ? nil : day } }
+                    .onTapGesture { withAnimation(.flow) { model.journalDay = picked ? nil : day } }
                     .help(entries.isEmpty ? Format.longDay(day) : "\(Format.longDay(day)) · \(entries.count) written")
                 }
             }

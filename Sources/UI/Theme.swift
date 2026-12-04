@@ -432,7 +432,7 @@ struct CheckCircle: View {
         }
         .frame(width: size, height: size)
         .scaleEffect(done ? 1 : 0.96)
-        .animation(.spring(response: 0.24, dampingFraction: 0.5), value: done)
+        .animation(.pop, value: done)
         .contentShape(Circle())
     }
 }
@@ -490,7 +490,7 @@ struct Quiet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { hovering = $0 }
+        .hover($hovering)
     }
 }
 
@@ -522,6 +522,25 @@ final class ActionItem: NSMenuItem {
 /// SwiftUI's `@State`, by its type: in the macOS 26 SDK the attribute is a macro whose plugin
 /// only ships with Xcode, and toyl's built with the command line tools alone (as Oyl is).
 typealias Local<Value> = SwiftUI.State<Value>
+
+/// How things move: springs only, so a move cut short carries its speed into the next (nothing jolts).
+/// Each with a little bounce: one with none (`.smooth`) takes so long to settle that a field put away
+/// is still there, unseen, taking the next click.
+extension Animation {
+    /// Things going into place: rows, panels, columns, days.
+    static let flow = Animation.snappy(duration: 0.32)
+    /// Small things: a highlight, a hint, a menu showing, a scroll to a row.
+    static let glide = Animation.snappy(duration: 0.2)
+    /// A check, a timer starting: a little give.
+    static let pop = Animation.bouncy(duration: 0.28, extraBounce: 0.1)
+}
+
+extension View {
+    /// The pointer over it, kept in `hovering`; its highlight melts in and out.
+    func hover(_ hovering: Binding<Bool>) -> some View {
+        onHover { inside in withAnimation(.glide) { hovering.wrappedValue = inside } }
+    }
+}
 
 /// Rows down a scroll view, all made at once unless there are a great many. SwiftUI's lazy stack
 /// (macOS 26) can get stuck placing its rows round and round, never done, and the window freezes

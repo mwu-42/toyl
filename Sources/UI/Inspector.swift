@@ -573,7 +573,7 @@ struct SublistRow: View {
                     .help("drag to move it")
             }
         }
-        .onHover { hovering = $0 }
+        .hover($hovering)
         .columnDrop(model, inset: 0, accepts: { Drag.kind($0) == "sub" }, reorders: { _ in true }) { items, spot in
             guard let first = items.first, let (source, moving) = Drag.pair(first) else { return false }
             let ids = task.subtasks.map(\.id)

@@ -107,6 +107,9 @@ It's the v3 format Oyl's to-do store reads, grown:
 - **Quiet, like Notes**: plain word buttons and hairline rules. Always light.
 - **Icons and a few words**, never paragraphs: every description in the app is an SF Symbol and a short phrase.
 - **Quick, small animations** (0.2–0.4s): a check pops and fades out, new rows slide in, counts roll.
+  Use the springs in Theme.swift (`.flow` for things going into place, `.glide` for small things, `.pop` for a check),
+  never a new curve; hovers glide with `.hover($hovering)`. Never `.smooth`: unbouncy springs settle so slowly a
+  field put away still takes the next click (`__keys` catches it).
 - **Places**: all (`anytime` inside; first, and where the window opens), inbox, chronological (`today` in the file, the
   command line and agents; the sidebar, its title and the view menu say chronological), in progress (`inProgress`:
   tasks in an "in progress" section, timers going first; a timer alone doesn't put a task there), ideas (loose ideas and

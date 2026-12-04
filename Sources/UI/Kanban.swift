@@ -42,10 +42,10 @@ struct KanbanBoard: View {
             .scrollIndicators(.automatic)
             .onChange(of: model.anchor) { _, id in
                 guard let id, let column = columns.first(where: { ([$0.head] + $0.inside).contains { $0.tasks.contains { $0.id == id } } }) else { return }
-                withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo("column:" + column.head.id) }
+                withAnimation(.glide) { proxy.scrollTo("column:" + column.head.id) }
             }
         }
-        .animation(.snappy(duration: 0.25), value: columns.map(\.head.id))
+        .animation(.flow, value: columns.map(\.head.id))
     }
 
     /// A list's column on its faint fill, a sublist's outlined in its color (as in the list).
@@ -133,7 +133,7 @@ struct KanbanColumn: View {
                 .columnDrop(model, lit: $lit, inset: 10, accepts: accepts, reorders: { _ in false }) { items, _ in drop(items) }
                 .onChange(of: model.anchor) { _, id in
                     if let id, ([group] + inside).contains(where: { $0.tasks.contains { $0.id == id } }) {
-                        withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id) }
+                        withAnimation(.glide) { proxy.scrollTo(id) }
                     }
                 }
             }

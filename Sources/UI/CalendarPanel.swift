@@ -93,7 +93,7 @@ private struct PanelHeading: View {
                 Spacer(minLength: 4)
                 Quiet(label: "", symbol: "chevron.left", size: 14) { step(-1) }.help("earlier (⌥⌘[)")
                 Quiet(label: "today", size: 13.5) {
-                    withAnimation(.snappy(duration: 0.2)) { model.showDay(today) }
+                    withAnimation(.flow) { model.showDay(today) }
                 }
                 Quiet(label: "", symbol: "chevron.right", size: 14) { step(1) }.help("later (⌥⌘])")
                 CalendarsMenu(model: model)
@@ -101,7 +101,7 @@ private struct PanelHeading: View {
             HStack(spacing: 14) {
                 ForEach(CalendarMode.allCases, id: \.self) { mode in
                     Button {
-                        withAnimation(.snappy(duration: 0.25)) { model.calendarMode = mode }
+                        withAnimation(.flow) { model.calendarMode = mode }
                     } label: {
                         Text(mode.rawValue)
                             .font(Theme.font(13.5, bold: model.calendarMode == mode))
@@ -118,7 +118,7 @@ private struct PanelHeading: View {
         .padding(.bottom, 12)
     }
 
-    private func step(_ steps: Int) { withAnimation(.snappy(duration: 0.2)) { model.stepDay(steps) } }
+    private func step(_ steps: Int) { withAnimation(.flow) { model.stepDay(steps) } }
 
     /// "sun nov 22"; "nov 16-22"; "november".
     private var title: String {
@@ -227,7 +227,7 @@ private struct DayCell: View {
             Circle().fill(model.calendar.hasEvents(on: day) ? Theme.secondary : .clear).frame(width: 4, height: 4)
         }
         .contentShape(Rectangle())
-        .onTapGesture { withAnimation(.snappy(duration: 0.2)) { model.showDay(day) } }
+        .onTapGesture { withAnimation(.flow) { model.showDay(day) } }
         .dropDestination(for: String.self) { items, _ in
             model.schedule(items, day: day, time: nil, keepTime: true)
             return true
@@ -277,7 +277,7 @@ private struct WeekDayTop: View {
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
         .onTapGesture {
-            withAnimation(.snappy(duration: 0.25)) {
+            withAnimation(.flow) {
                 model.calendarMode = .day
                 model.showDay(day)
             }
@@ -305,7 +305,7 @@ private struct WeekAllDay: View {
             VStack(alignment: .trailing, spacing: 4) {
                 Text("all day").font(Theme.font(11)).foregroundStyle(Theme.faint)
                 if open, most > 2 {
-                    Button { withAnimation(.snappy(duration: 0.2)) { open = false } } label: {
+                    Button { withAnimation(.flow) { open = false } } label: {
                         Text("less").font(Theme.font(10.5)).foregroundStyle(Theme.secondary).underline()
                     }
                     .buttonStyle(.plain)
@@ -317,7 +317,7 @@ private struct WeekAllDay: View {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(events.prefix(open ? events.count : 2)) { event in AllDayChip(model: model, event: event, compact: true) }
                     if !open, events.count > 2 {
-                        Button { withAnimation(.snappy(duration: 0.2)) { open = true } } label: {
+                        Button { withAnimation(.flow) { open = true } } label: {
                             Text("\(events.count - 2) more").font(Theme.font(10.5)).foregroundStyle(Theme.secondary).underline()
                                 .contentShape(Rectangle())
                         }
@@ -755,9 +755,9 @@ private struct MonthCell: View {
         .background(targeted ? Theme.selection : hovering ? Theme.hover : .clear)
         .opacity(inMonth ? 1 : 0.6)
         .contentShape(Rectangle())
-        .onHover { hovering = $0 }
+        .hover($hovering)
         .onTapGesture {
-            withAnimation(.snappy(duration: 0.25)) {
+            withAnimation(.flow) {
                 model.calendarMode = .day
                 model.showDay(day)
             }
@@ -821,7 +821,7 @@ private struct EventBlock: View {
         .clipShape(RoundedRectangle(cornerRadius: 4))
         .opacity(past ? 0.82 : 1)
         .contentShape(Rectangle())
-        .onHover { hovering = $0 }
+        .hover($hovering)
         .onTapGesture { showing = true }
         .popover(isPresented: $showing, arrowEdge: .leading) { EventCard(model: model, event: event) }
         .toylDrag(model, "toyl-event:" + event.calendarId + "|" + event.eventId) { EventDragPreview(event: event) }
@@ -888,7 +888,7 @@ private struct TaskBlock: View {
         }
         .opacity(done ? 0.8 : 1)
         .contentShape(Rectangle())
-        .onHover { hovering = $0 }
+        .hover($hovering)
         .onTapGesture { model.reveal(task: task.id) }
         .toylDrag(model, "toyl:" + task.id) { TaskDragPreview(title: model.display(task.title)) }
         .contextMenu {
@@ -929,7 +929,7 @@ private struct AllDaySection: View {
                 ForEach(events) { event in AllDayChip(model: model, event: event) }
                 if !tasks.isEmpty {
                     Button {
-                        withAnimation(.snappy(duration: 0.2)) { open.toggle() }
+                        withAnimation(.flow) { open.toggle() }
                     } label: {
                         HStack(spacing: 5) {
                             Image(systemName: "checklist").font(.system(size: 10))

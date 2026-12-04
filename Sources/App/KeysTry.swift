@@ -46,7 +46,7 @@ enum KeysTry {
             Keys.window = window
         }
 
-        func spin(_ seconds: Double = 0.25) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+        func spin(_ seconds: Double = 0.4) /* past `.flow`, so moves are done */ { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
 
         func press(_ characters: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
             guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,

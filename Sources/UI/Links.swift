@@ -122,7 +122,7 @@ struct LinkCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { hovering = $0 }
+        .hover($hovering)
         .task(id: url) { previews.load(url) }
         .contextMenu {
             Button("open") { NSWorkspace.shared.open(url) }

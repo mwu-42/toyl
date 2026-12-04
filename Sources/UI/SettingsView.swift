@@ -284,7 +284,7 @@ struct CalendarSwitch: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { hovering = $0 }
+        .hover($hovering)
         .help(info.labels.map(\.name).filter { !$0.isEmpty }.joined(separator: ", "))
     }
 }
@@ -622,7 +622,7 @@ struct QuickEntryView: View {
                 Label(added ?? "add to toyl", systemImage: added == nil ? "plus" : "checkmark")
                     .font(Theme.font(13.5)).foregroundStyle(added == nil ? Theme.faint : Theme.accent)
                     .contentTransition(.opacity)
-                    .animation(.easeOut(duration: 0.2), value: added)
+                    .animation(.flow, value: added)
                 Spacer()
                 HStack(spacing: 12) {
                     Label("add", systemImage: "return")

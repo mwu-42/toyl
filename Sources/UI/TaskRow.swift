@@ -29,7 +29,7 @@ struct TaskRow: View {
                     .foregroundStyle(done ? Theme.secondary : Theme.ink)
                     .strikethrough(done, color: Theme.faint)
                     .fixedSize(horizontal: false, vertical: true)
-                    .animation(.easeOut(duration: 0.2), value: done)
+                    .animation(.flow, value: done)
                     .changedInPlace(editing) { TitleEditor(model: model, task: task) }
                 let pieces = metaPieces
                 if !pieces.isEmpty { MetaLine(model: model, task: task, pieces: pieces) }
@@ -288,7 +288,7 @@ struct TaskMenu: View {
         if tasks.count == 1, let one = tasks.first, !one.done {
             Button("add subtask") {
                 model.selection = [one.id]
-                withAnimation(.snappy(duration: 0.2)) { model.addingSublist = one.id }
+                withAnimation(.flow) { model.addingSublist = one.id }
             }
         }
         Button(ids.count > 1 ? "duplicate \(ids.count)" : "duplicate") { model.duplicate(ids) }
@@ -322,7 +322,7 @@ struct Sublist: View {
                         .font(Theme.font(15))
                         .foregroundStyle(item.done ? Theme.secondary : Theme.ink)
                         .strikethrough(item.done, color: Theme.faint)
-                        .animation(.easeOut(duration: 0.2), value: item.done)
+                        .animation(.flow, value: item.done)
                         // A click selects the task, as anywhere on it; a double-click changes the item.
                         .onTapGesture {
                             if DoubleClick.second("sub:" + item.id) {
@@ -365,7 +365,7 @@ struct Sublist: View {
                 }
             }
         }
-        .animation(.snappy(duration: 0.22), value: shown.map(\.id))
+        .animation(.flow, value: shown.map(\.id))
     }
 
     /// Closed by a key, it lets go of the keys too; closed by a click elsewhere, the keys are
@@ -373,7 +373,7 @@ struct Sublist: View {
     private func close(leave: Bool) {
         text = ""
         if leave { model.leaveTyping() }
-        withAnimation(.snappy(duration: 0.2)) { if model.addingSublist == task.id { model.addingSublist = nil } }
+        withAnimation(.flow) { if model.addingSublist == task.id { model.addingSublist = nil } }
     }
 
     /// Return adds and stays for the next; Return with nothing typed closes it.
@@ -392,7 +392,7 @@ struct Sublist: View {
         edit(&items[index])
         var p = TaskPatch()
         p.subtasks = items
-        withAnimation(.spring(response: 0.24, dampingFraction: 0.6)) { model.store.update(task.id, "subtask", p) }
+        withAnimation(.pop) { model.store.update(task.id, "subtask", p) }
     }
 
     private func remove(_ id: String) {
@@ -437,8 +437,8 @@ struct SwipeBehind: View {
                 .background(RoundedRectangle(cornerRadius: 7).fill(soft ? (timed ? Theme.secondary : Theme.accent).opacity(reached ? 1 : 0.6) : Theme.late.opacity(0.95)))
             }
         }
-        .animation(.easeOut(duration: 0.12), value: reached)
-        .animation(.easeOut(duration: 0.12), value: hard)
+        .animation(.glide, value: reached)
+        .animation(.glide, value: hard)
     }
 }
 

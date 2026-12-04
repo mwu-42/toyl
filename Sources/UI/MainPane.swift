@@ -37,10 +37,10 @@ struct MainPane: View {
                     .padding(.top, 80)
                     .padding(.trailing, 24)
                     .transition(.opacity.combined(with: .move(edge: .top)))
-                    .onTapGesture { withAnimation(.easeOut(duration: 0.3)) { model.banner = nil } }
+                    .onTapGesture { withAnimation(.flow) { model.banner = nil } }
             }
         }
-        .animation(.easeOut(duration: 0.25), value: model.banner)
+        .animation(.flow, value: model.banner)
     }
 }
 
@@ -138,7 +138,7 @@ struct Header: View {
                 FilterField(model: model)
                 // The strips, or a month of them.
                 Quiet(label: "", symbol: "square.grid.3x3", size: 15, tint: model.journalMonth ? Theme.ink : Theme.secondary) {
-                    withAnimation(.snappy(duration: 0.25)) {
+                    withAnimation(.flow) {
                         model.journalMonth.toggle()
                         if !model.journalMonth { model.journalDay = nil }
                     }
@@ -311,7 +311,7 @@ struct QuickAdd: View {
                     .transition(.opacity)
                 }
             }
-            .animation(.snappy(duration: 0.14), value: menu == nil)
+            .animation(.glide, value: menu == nil)
             .onChange(of: text) { _, now in slash.typed(now) }
             .onAppear { slash.weekStart = model.snap.weekStart }
             if chips {
@@ -330,7 +330,7 @@ struct QuickAdd: View {
         .padding(.horizontal, 28)
         .padding(.bottom, 12)
         // What it's read as slides in and out under it, rather than jolting the list.
-        .animation(.snappy(duration: 0.18), value: chips)
+        .animation(.glide, value: chips)
     }
 
     private var placeholder: String {
@@ -466,7 +466,7 @@ struct TaskListView: View {
             }
             .scrollIndicators(.automatic)
             .onChange(of: model.anchor) { _, id in
-                if let id { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id) } }
+                if let id { withAnimation(.glide) { proxy.scrollTo(id) } }
             }
         }
     }
@@ -657,7 +657,7 @@ struct GroupHeading: View {
                 .frame(height: targeted ? 2 : 1).padding(.horizontal, 10).padding(.leading, indent)
         }
         .contentShape(Rectangle())
-        .onHover { inside in withAnimation(.easeOut(duration: 0.12)) { hovering = inside } }
+        .hover($hovering)
         .onTapGesture { if !renamingNow { add() } }
         .help(adds ? "click to add a task here" : "")
         .modifier(HeadingDrag(model: model, payload: payload, title: group.title.map(model.display) ?? ""))
@@ -678,7 +678,7 @@ struct GroupHeading: View {
             return reorder(items, spot)
         }
         .contextMenu {
-            if adds { Button("new task here") { withAnimation(.snappy(duration: 0.2)) { model.addingTo = group.id } } }
+            if adds { Button("new task here") { withAnimation(.flow) { model.addingTo = group.id } } }
             if let project = group.projectId, let list = group.listId {
                 Button("rename sublist") { renaming = true }
                 // Its color fills its tasks' circles faintly (a sublist's; one inside one takes its parent's).
@@ -710,7 +710,7 @@ struct GroupHeading: View {
     /// The line under it to type a new task into (or, open already, put away).
     private func add() {
         guard adds else { return }
-        withAnimation(.snappy(duration: 0.2)) { model.addingTo = model.addingTo == group.id ? nil : group.id }
+        withAnimation(.flow) { model.addingTo = model.addingTo == group.id ? nil : group.id }
     }
 
     @ViewBuilder private var renameField: some View {
@@ -893,7 +893,7 @@ struct AddUnder: View {
     /// already where the click put them.
     private func close(leave: Bool) {
         if leave { model.leaveTyping() }
-        withAnimation(.snappy(duration: 0.2)) { if model.addingTo == group.id { model.addingTo = nil } }
+        withAnimation(.flow) { if model.addingTo == group.id { model.addingTo = nil } }
     }
 }
 

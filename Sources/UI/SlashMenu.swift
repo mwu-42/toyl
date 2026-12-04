@@ -150,7 +150,7 @@ private struct ChooserRow: View {
             .frame(maxWidth: .infinity, minHeight: SlashChooser.row, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 6).fill(hovering ? Theme.selection : .clear))
             .contentShape(Rectangle())
-            .onHover { hovering = $0 }
+            .hover($hovering)
             .onTapGesture(perform: take)
     }
 }
