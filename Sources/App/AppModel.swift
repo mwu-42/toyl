@@ -1844,6 +1844,29 @@ final class AppModel: ObservableObject {
     /// Lets go of the keys from whatever field has them, so the list has them.
     func leaveTyping() { Keys.letGo() }
 
+    /// Whether a task can be added under it (a list's heading, a sublist's, a day's).
+    func adds(to group: TaskGroup) -> Bool { place != .logbook && (group.listId != nil || group.day != nil) }
+
+    /// A click on blank space: in a sublist's outline, a list's fill, a day, a board's column (`group`), or
+    /// a page's foot (nil). Whatever's selected, typed in or being added is let go of first; with nothing
+    /// to let go of, a task's added there: the + line under its heading, or quick add on a list's page.
+    func clickedBlank(in group: TaskGroup?) {
+        let busy = !selection.isEmpty || editingBeforeClicks != nil || addingTo != nil || addingSublist != nil
+            || (Keys.window ?? NSApp.keyWindow)?.firstResponder is NSText
+        selection = []
+        editing = nil
+        leaveTyping()
+        guard !busy else { return }
+        if let group {
+            if adds(to: group) { withAnimation(.flow) { addingTo = group.id } }
+            return
+        }
+        switch place {
+        case .list, .inbox: focusQuickAdd()
+        default: break
+        }
+    }
+
     /// Puts the caret in quick add (or the timers page's field), at the end of what's there.
     /// Whether there was one on screen.
     @discardableResult

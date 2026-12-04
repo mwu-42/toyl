@@ -406,6 +406,8 @@ struct QuickAdd: View {
 /// whenever nothing's being typed: see `AppModel.watchKeys`.
 struct TaskListView: View {
     @ObservedObject var model: AppModel
+    /// The page's height, so a short list's blank space below it still takes a click.
+    @Local private var page: CGFloat = 0
 
     var body: some View {
         let groups = model.groups
@@ -428,10 +430,12 @@ struct TaskListView: View {
                                 // A sublist's own heading has less room over it in all (a subheading) than in its list.
                                 .outlined(model.outline(run.project, in: run.listId), top: run.groups[0].underList ? 6 : 22,
                                           leading: CGFloat(run.groups[0].level) * GroupHeading.step - 4)
+                                .blank { model.clickedBlank(in: run.groups[0]) }
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.bottom, block.list != nil ? 6 : 0)
+                        .blank { model.clickedBlank(in: block.list != nil ? block.runs.first?.groups.first : nil) }
                         .background {
                             // From a little above the list's name (the space over its heading kept as a gap) to its last task.
                             if let tint = model.tint(block.list) {
@@ -452,12 +456,14 @@ struct TaskListView: View {
                             .padding(.top, 24)
                     }
                     Color.clear.frame(height: 60)
-                        .contentShape(Rectangle())
-                        .onTapGesture { model.selection = []; model.editing = nil; model.leaveTyping() }
                 }
                 .padding(.horizontal, 18)
+                // The rest of the page, however short the list: a click there is on blank space too.
+                .frame(minHeight: page, alignment: .top)
+                .blank { model.clickedBlank(in: nil) }
             }
             .scrollIndicators(.automatic)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { page = $0 }
             .onChange(of: model.anchor) { _, id in
                 if let id { withAnimation(.glide) { proxy.scrollTo(id) } }
             }
@@ -545,6 +551,27 @@ extension View {
     }
 }
 
+extension View {
+    /// A click on it that nothing inside takes (blank space): `then`. An AppKit view behind it, since
+    /// the list's scroll view takes clicks ahead of anything SwiftUI draws (a tap on a shape never fires).
+    func blank(_ then: @escaping () -> Void) -> some View { background(BlankCatcher(then: then)) }
+}
+
+/// Blank space that takes a click (behind rows and headings, which keep their own).
+struct BlankCatcher: NSViewRepresentable {
+    let then: () -> Void
+
+    final class Catcher: NSView {
+        var then: () -> Void = {}
+        override func mouseDown(with event: NSEvent) { then() }
+        // Like the rows' fields, a click counts even while the window isn't the key one.
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    }
+
+    func makeNSView(context: Context) -> Catcher { Catcher() }
+    func updateNSView(_ view: Catcher, context: Context) { view.then = then }
+}
+
 /// Inside a sublist's outline: a row's hover and selection box is set in from it.
 private struct InOutline: EnvironmentKey { static let defaultValue = false }
 extension EnvironmentValues {
@@ -590,7 +617,7 @@ struct GroupHeading: View {
     private var dated: Bool { group.day != nil || group.id == "day:~none" }
 
     /// A click on the line adds a task under it (a list's, a project's, a day's).
-    private var adds: Bool { model.place != .logbook && (group.listId != nil || group.day != nil) }
+    private var adds: Bool { model.adds(to: group) }
 
     /// A subheading: a list's sublist in all (its list's heading over it), or one inside a board's column.
     private var sub: Bool { !column && (group.underList || inColumn) }

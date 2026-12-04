@@ -84,6 +84,8 @@ struct KanbanColumn: View {
     var inside: [TaskGroup] = []
     let now: Date
     @Local private var lit = false
+    /// The column's height, so its blank space under the tasks takes a click all the way down.
+    @Local private var height: CGFloat = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -113,12 +115,16 @@ struct KanbanColumn: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .outlined(model.outline(run.project, in: run.listId), top: 6,
                                       leading: indent(run.groups[0]) - 4, trailing: 0)
+                            .blank { model.clickedBlank(in: run.groups[0]) }
                         }
                         foot
                     }
                     .padding(.top, 2)
+                    .frame(minHeight: height, alignment: .top)
+                    .blank { model.clickedBlank(in: group) }
                 }
                 .scrollIndicators(.never)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
                 // The whole column takes a drop (to its end), not just its foot: the rows take their own first.
                 .columnDrop(model, lit: $lit, inset: 10, accepts: accepts, reorders: { _ in false }) { items, _ in drop(items) }
                 .onChange(of: model.anchor) { _, id in
@@ -152,14 +158,12 @@ struct KanbanColumn: View {
         }
     }
 
-    /// Below the last task: a place to drop into the column (lit while something's over it), and a
-    /// click there lets go of what's selected.
+    /// Below the last task: a place to drop into the column (lit while something's over it).
     private var foot: some View {
         RoundedRectangle(cornerRadius: 7)
             .fill(lit ? Theme.selectionFocused.opacity(0.6) : Color.clear)
+            .allowsHitTesting(false) // the column's blank space behind it takes the click
             .frame(height: group.tasks.isEmpty && inside.isEmpty ? 140 : 90)
-            .contentShape(Rectangle())
-            .onTapGesture { model.selection = []; model.editing = nil; model.leaveTyping() }
     }
 
     private func accepts(_ dragging: String) -> Bool {

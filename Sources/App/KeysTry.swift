@@ -1128,6 +1128,7 @@ enum KeysTry {
                        }, stop: { escape() })
             }
             headingClick()
+            blankClick()
             taskClick()
             editingWords()
         }
@@ -1246,6 +1247,55 @@ enum KeysTry {
         var headingPoint: NSPoint?
         var headingName: NSPoint?
 
+        /// A mouse click (`count` of them in a row) at a point in the window.
+        func click(_ count: Int, at point: NSPoint) {
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                if let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                  windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: 1) {
+                    window.sendEvent(event)
+                }
+            }
+        }
+
+        /// A click on blank space: on a list's page, a new task in it (quick add); with something
+        /// selected, only letting go of it; in all, nothing to add to.
+        func blankClick() {
+            guard let list = model.snap.lists.first(where: { $0.name == "order" }) else { return check("a click on blank space adds to the list", false, "no list") }
+            let blank = NSPoint(x: 700, y: 30) // the foot of the page, under the list's tasks
+            func letGo() { window.makeFirstResponder(nil); spin(0.3) }
+            model.place = .list(list.id)
+            model.selection = []
+            model.addingTo = nil
+            spin(0.4)
+            orderIn()
+            letGo()
+            click(1, at: blank)
+            spin(0.4)
+            check("a click on a list's blank space puts the caret in quick add", field("quick")?.hasKeys == true, "\(typing)")
+            letGo()
+            model.selection = [model.visible.first?.id ?? "-"]
+            spin(0.3)
+            click(1, at: blank)
+            spin(0.4)
+            check("…with a task selected, it only lets go", model.selection.isEmpty && !typing, "\(model.selection) \(typing)")
+            // On a board, a column's empty foot: the + line at that column's head.
+            model.setView(.kanban, for: model.place)
+            spin(0.5)
+            letGo()
+            let column = model.boardColumns.first?.head.id
+            click(1, at: NSPoint(x: 400, y: 100)) // well under the column's last task
+            spin(0.5)
+            check("…on a board, a column's blank space adds to that column", column != nil && model.addingTo == column, "\(String(describing: model.addingTo)) \(String(describing: column))")
+            model.addingTo = nil
+            model.setView(.list, for: model.place)
+            model.place = .tag("errands")
+            spin(0.5)
+            letGo()
+            click(1, at: blank)
+            spin(0.4)
+            check("…and on a tag's page, blank space adds nothing", !typing && model.addingTo == nil, "\(typing) \(String(describing: model.addingTo))")
+        }
+
         /// A click on a list's heading line opens the line to add under it.
         func headingClick() {
             guard let list = model.snap.lists.first(where: { $0.name == "order" }), let project = model.snap.list(list.id)?.projects.first else { return }
@@ -1253,14 +1303,6 @@ enum KeysTry {
             model.addingTo = nil
             spin(0.4)
             guard let line = headingPoint, let name = headingName else { return check("a click on a heading's line adds under it", false, "heading not found") }
-            func click(_ count: Int, at point: NSPoint) {
-                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                    if let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                                      windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: 1) {
-                        window.sendEvent(event)
-                    }
-                }
-            }
             // Clicks only reach a window that's in: this one is, far off screen and see-through.
             orderIn()
             click(1, at: line)

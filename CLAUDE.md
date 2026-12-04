@@ -183,6 +183,11 @@ It's the v3 format Oyl's to-do store reads, grown:
   repeat, the sublist or the list opens a small chooser for that one thing. A title being changed wraps too: the
   words held under its field are what's typed (`TitleDraft`, `RowTitle`), so the row grows with it. Never swap the
   row's title view for another (an `if` there loses the field).
+- **A click on blank space adds there** (`AppModel.clickedBlank`, `.blank`): in a sublist's outline or run, a list's
+  fill, a day, or a board column under its tasks (all the way down), the + line opens under that heading; on a list's
+  (or the inbox's) page below its tasks, the caret goes to quick add. With something selected, typed in or being
+  added, the first click only lets go. Blank space is an AppKit view behind the rows (`BlankCatcher`, which takes the
+  first mouse): in the list's scroll view a SwiftUI tap on a shape or a container never fires.
 - **A row's sublist "add" line is hidden** until asked for (right-click › add subtask, or a triple-click on the task,
   caught by `AppModel`'s click watcher since the title field takes the second and third clicks).
 - **A task's right-click menu has three things**: add subtask, duplicate (`AppModel.duplicate`, `Doc.duplicateTask`:
