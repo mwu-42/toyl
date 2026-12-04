@@ -87,12 +87,6 @@ enum Lookup {
     /// At most this many at once.
     static let most = 20
 
-    /// The words to look for, and where (if one's named). (The command line's and the menu's.)
-    static func split(_ query: String) -> (words: [String], place: String?) {
-        let ask = read(query, snap: nil)
-        return (ask.words, ask.place)
-    }
-
     /// What the words ask for. `list`: the list it's typed in (a "~list" in the words wins).
     static func read(_ query: String, snap: Snapshot?, list: ListModel? = nil) -> Ask {
         var ask = Ask(words: [], list: list?.isSpecial == false ? list : nil)

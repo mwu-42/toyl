@@ -171,12 +171,7 @@ enum Ops {
         ]
     }
 
-    static func iso(_ date: Date) -> String {
-        let formatter = ISO8601DateFormatter()
-        formatter.timeZone = .autoupdatingCurrent
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter.string(from: date)
-    }
+    static func iso(_ date: Date) -> String { GoogleTime.string(date) }
 
     /// JSON text, laid out for reading.
     static func text(_ object: Any) -> String {

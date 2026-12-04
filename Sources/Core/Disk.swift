@@ -21,12 +21,6 @@ final class Disk: @unchecked Sendable {
 
     struct Outcome {
         var doc: Doc?
-        var rev = ""
-        /// The file as it was before this save.
-        var before: Doc?
-        /// Whether what's saved is different (not just laid out differently).
-        var changed = false
-        var missing = false
         var trouble: String?
         /// The file's signature straight after this save, taken under the lock (so a write by
         /// Oyl a moment later still reads as a change).
@@ -44,10 +38,10 @@ final class Disk: @unchecked Sendable {
 
     /// The file as it is (no lock: it's only ever replaced whole).
     func read() -> Outcome {
-        guard FileManager.default.fileExists(atPath: file.path) else { return Outcome(missing: true) }
+        guard FileManager.default.fileExists(atPath: file.path) else { return Outcome() }
         guard let raw = try? Data(contentsOf: file) else { return Outcome(trouble: "toyl.json is there but can't be read") }
         guard let doc = Doc(data: raw) else { return Outcome(trouble: Self.unreadable) }
-        return Outcome(doc: doc, rev: Self.rev(raw))
+        return Outcome(doc: doc)
     }
 
     /// Makes `edit` on the file as it is now, and saves it if anything changed. The first time,
@@ -80,7 +74,7 @@ final class Disk: @unchecked Sendable {
             guard let doc = Doc(data: raw) else { return Outcome(trouble: Self.unreadable) }
             current = doc
         } else {
-            current = Importer.seed()
+            current = Doc.blank()
         }
         var doc = current
         let now = Date()
@@ -89,18 +83,16 @@ final class Disk: @unchecked Sendable {
         doc.normalize()
         guard let out = doc.data() else { return Outcome(trouble: "couldn't save toyl.json") }
         var rev = raw.map(Self.rev) ?? ""
-        var changed = false
         if out != raw {
             do {
                 try write(out, replacing: raw)
             } catch {
-                return Outcome(doc: current, rev: rev, trouble: "couldn't save toyl.json: \(error.localizedDescription)")
+                return Outcome(doc: current, trouble: "couldn't save toyl.json: \(error.localizedDescription)")
             }
             rev = Self.rev(out)
-            changed = !doc.isSame(as: current)
         }
         if mirrors { Mirror.refresh(doc, rev: rev, folder: folder, force: ingested) }
-        return Outcome(doc: doc, rev: rev, before: current, changed: changed, signature: signature())
+        return Outcome(doc: doc, signature: signature())
     }
 
     /// Takes in any edit made to toyl.md, and writes it again if it's behind (after Oyl's
@@ -150,7 +142,3 @@ final class Disk: @unchecked Sendable {
     static func hash(_ text: String) -> String { rev(Data(text.utf8)) }
 }
 
-/// Where a list starts: empty, the inbox and ideas ready.
-enum Importer {
-    static func seed() -> Doc { Doc.blank() }
-}

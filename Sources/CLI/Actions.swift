@@ -8,15 +8,7 @@ enum Actions {
     static let disk = Disk()
 
     /// The list as it is now (made the first time, empty).
-    static func snapshot() throws -> Snapshot {
-        if Mirror.isEdited(folder: disk.folder) { disk.sync() }
-        let read = disk.read()
-        if let trouble = read.trouble { throw Ops.Failure(trouble) }
-        if let doc = read.doc { return Snapshot(doc) }
-        let made = disk.sync()
-        if let trouble = made.trouble { throw Ops.Failure(trouble) }
-        return Snapshot(made.doc ?? Doc.blank())
-    }
+    static func snapshot() throws -> Snapshot { Snapshot(try doc()) }
 
     static func doc() throws -> Doc {
         if Mirror.isEdited(folder: disk.folder) { disk.sync() }

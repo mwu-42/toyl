@@ -217,9 +217,6 @@ struct EventOutcome {
     var notes: [String] = []
     /// Copies on m that go once this is added elsewhere.
     var offM: [GEvent] = []
-    var placement: CalendarRules.Placement?
-    var calendar: GCalendar?
-    var labelName: String?
 }
 
 /// Turns a request into events, the owner's way: only what's been given (a missing day, time or
@@ -263,7 +260,6 @@ enum CalendarPlanner {
         // Where: what was said, else what the rules say.
         let task = r.taskId.flatMap { snap?.task($0) }
         let placement = rules.place(r.title, list: task.flatMap { snap?.list($0.listId) }, tags: task?.tags ?? [])
-        outcome.placement = placement
         var calendar: GCalendar?
         if let ref = r.calendar, !ref.isEmpty {
             calendar = rules.resolve(ref, in: calendars)
@@ -276,7 +272,6 @@ enum CalendarPlanner {
             outcome.questions.append("which calendar should it go on? " + rules.calendars.map(\.key).joined(separator: ", ") + hint)
         }
         if let calendar, !calendar.writable { outcome.questions.append("\(calendar.name) can only be read, not added to") }
-        outcome.calendar = calendar
         let sub = calendar.flatMap { rules.sub(for: $0) }
 
         // Which label: what was said, else the rules' (if it's this calendar's).
@@ -285,7 +280,6 @@ enum CalendarPlanner {
         if let calendar, let wanted, wanted.lowercased() != "none", !wanted.isEmpty {
             if let found = rules.label(wanted, on: calendar) {
                 label = found
-                outcome.labelName = found.name.isEmpty ? wanted : found.name
             } else {
                 outcome.questions.append("“\(wanted)” isn't a label on \(calendar.name) in google yet. pick one of its labels, or say no label (toyl doesn't make labels without asking)")
             }

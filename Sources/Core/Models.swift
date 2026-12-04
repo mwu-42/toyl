@@ -316,7 +316,6 @@ struct TaskModel: Identifiable, Equatable, Hashable {
 
     func hasTag(_ tag: String) -> Bool { tags.contains { $0.caseInsensitiveCompare(tag) == .orderedSame } }
 
-    var subtaskProgress: (done: Int, total: Int) { (subtasks.filter(\.done).count, subtasks.count) }
 
     /// Read from one of toyl.json's tasks; `sections` is each list's section ids, to put a task
     /// whose list or section has gone where tod would (the inbox, its list's first section).

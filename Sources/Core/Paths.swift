@@ -23,7 +23,6 @@ enum Paths {
     }
 
     static var data: URL { home.appendingPathComponent("toyl.json") }
-    static var backup: URL { home.appendingPathComponent("toyl.backup.json") }
     static var backups: URL { home.appendingPathComponent("backups", isDirectory: true) }
     static var markdown: URL { home.appendingPathComponent("toyl.md") }
     /// Where a freeze is written down (what the window was stuck on): ~/Library/Logs/toyl, or the
@@ -33,9 +32,6 @@ enum Paths {
         return FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Logs/toyl", isDirectory: true)
     }
-    /// What toyl last wrote into toyl.md (its hash, and which save of toyl.json it was made
-    /// from), so an edit made there by someone else can be told from toyl's own.
-    static var markdownStamp: URL { home.appendingPathComponent(".toyl.md.stamp") }
     static var calendar: URL { home.appendingPathComponent("calendar.json") }
     static var agents: URL { home.appendingPathComponent("AGENTS.md") }
     /// Pulling email: which inboxes, when last, and which messages have been looked at.

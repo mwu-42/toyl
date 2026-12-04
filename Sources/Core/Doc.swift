@@ -800,23 +800,6 @@ struct Doc {
         }
     }
 
-    /// Takes a section away, its tasks into the list's first (or the one before it, if it was first).
-    mutating func deleteSection(_ id: String, in listId: String, now: Date = Date()) {
-        guard let sections = sectionIds[listId], sections.count > 1, let index = sections.firstIndex(of: id),
-              !(listId == ListModel.dump && id == ListModel.dumpUnsorted) else { return }
-        let into = index == 0 ? sections[1] : sections[0]
-        let ms = Moment.ms(now)
-        for task in tasks where task.listId == listId && task.sectionId == id {
-            var e = self[task: task.id]!
-            e["columnId"] = into
-            e["updatedAt"] = ms
-            self[task: task.id] = e
-        }
-        editList(listId) { list in
-            list["columns"] = (list["columns"] as? [Any] ?? []).filter { ($0 as? [String: Any])?["id"] as? String != id }
-        }
-    }
-
     // MARK: - groups and filters
 
     @discardableResult

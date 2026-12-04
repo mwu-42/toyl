@@ -57,7 +57,6 @@ struct GEvent: Identifiable, Equatable {
     var updated: Date?
     /// The task it's for, if toyl put it there (kept out of sight, in its private properties).
     var taskId: String?
-    var recurring: Bool
     /// The repeating event it's one of (each day of a daily one has its own id).
     var series: String?
     /// Made by the owner (not an invitation, nor someone else's on a shared calendar).
@@ -93,7 +92,6 @@ struct GEvent: Identifiable, Equatable {
         updated = GoogleTime.date(e["updated"])
         taskId = ((e["extendedProperties"] as? [String: Any])?["private"] as? [String: Any])?["toylTask"] as? String
         series = e["recurringEventId"] as? String
-        recurring = series != nil
         let creator = e["creator"] as? [String: Any], organizer = e["organizer"] as? [String: Any]
         mine = creator?["self"] as? Bool == true || organizer?["self"] as? Bool == true || (creator == nil && organizer == nil)
         link = e["htmlLink"] as? String
