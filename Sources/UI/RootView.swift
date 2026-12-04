@@ -528,14 +528,7 @@ struct SidebarRow: View {
                         Button("none") { model.setEmoji(nil, list: id) }
                     }
                 }
-                Menu("color") {
-                    ForEach(ListModel.palette, id: \.self) { color in
-                        Button(color == list.color ? "● " + colorName(color) : colorName(color)) { model.setColor(color, list: id) }
-                    }
-                    Button(ListModel.palette.contains(list.color) ? "other…" : "● other…") { AnyColor.pick(list.color) { model.setColor($0, list: id) } }
-                    Divider()
-                    Button("every task in it this color") { model.listColorEverywhere(id) }
-                }
+                Menu("color") { ListColorItems(model: model, list: list) }
                 Menu("group") {
                     Button("none") { model.setGroup(nil, list: id) }
                     ForEach(model.snap.groups) { group in Button(group.name) { model.setGroup(group.id, list: id) } }
@@ -592,8 +585,6 @@ struct SidebarRow: View {
         default: return model.title(place)
         }
     }
-
-    private func colorName(_ hex: String) -> String { ListModel.colorName(hex) }
 
     private func drop(_ items: [String]) -> Bool {
         let ids = items.filter { $0.hasPrefix("toyl:") }.flatMap { $0.dropFirst(5).split(separator: ",").map(String.init) }
@@ -715,6 +706,21 @@ struct SidebarDrag: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// A list's color, as a menu's items: the palette, any color, every task in it this color.
+struct ListColorItems: View {
+    let model: AppModel
+    let list: ListModel
+
+    var body: some View {
+        ForEach(ListModel.palette, id: \.self) { color in
+            Button((color == list.color ? "● " : "") + ListModel.colorName(color)) { model.setColor(color, list: list.id) }
+        }
+        Button(ListModel.palette.contains(list.color) ? "other…" : "● other…") { AnyColor.pick(list.color) { model.setColor($0, list: list.id) } }
+        Divider()
+        Button("every task in it this color") { model.listColorEverywhere(list.id) }
     }
 }
 

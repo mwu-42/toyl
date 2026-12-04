@@ -207,14 +207,7 @@ struct TaskDetail: View {
         DetailRow(label: "color", icon: "circle") {
             // They wrap, so the description fits however narrow it's made.
             Flow(spacing: 4) {
-                ForEach(model.colorChoices(task), id: \.self) { hex in
-                    Circle().fill(Theme.color(hex: hex)).frame(width: 12, height: 12)
-                        .padding(2.5)
-                        .overlay(Circle().strokeBorder(Theme.ink.opacity(task.color == hex ? 0.6 : 0), lineWidth: 1.2))
-                        .contentShape(Circle())
-                        .onTapGesture { model.setColor(task.color == hex ? nil : hex, task: task.id) }
-                }
-                AnyColorButton(size: 12, current: task.color) { model.setColor($0, task: task.id) }
+                Swatches(colors: model.colorChoices(task), chosen: task.color, size: 12, toggles: true) { model.setColor($0, task: task.id) }
                 if task.color != nil {
                     Quiet(label: "list's", size: 12.5) { model.setColor(nil, task: task.id) }
                 }

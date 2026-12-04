@@ -395,6 +395,28 @@ enum Keys {
     }
 }
 
+/// Colors to click (laid out by the `Flow` round them), the chosen one ringed, then any color.
+struct Swatches: View {
+    let colors: [String]
+    let chosen: String?
+    var size: CGFloat = 13
+    /// A click on the chosen one takes it off (`pick(nil)`).
+    var toggles = false
+    let pick: (String?) -> Void
+
+    var body: some View {
+        ForEach(colors, id: \.self) { hex in
+            Circle().fill(Theme.color(hex: hex)).frame(width: size, height: size)
+                .padding(2.5)
+                .overlay(Circle().strokeBorder(Theme.ink.opacity(chosen == hex ? 0.6 : 0), lineWidth: 1.2))
+                .contentShape(Circle())
+                .onTapGesture { pick(toggles && chosen == hex ? nil : hex) }
+                .help(ListModel.colorName(hex))
+        }
+        AnyColorButton(size: size, current: chosen) { pick($0) }
+    }
+}
+
 /// The way to any color, after a row of swatches.
 struct AnyColorButton: View {
     var size: CGFloat = 13

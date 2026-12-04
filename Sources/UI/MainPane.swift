@@ -222,14 +222,7 @@ struct ViewMenu: View {
                 Button("new sublist") { model.newProject(in: id) }
                 Button("rename list") { model.renaming = "list:" + id }
                 // The list's color: its tasks' circles (and every one of them, if asked).
-                Menu("list color") {
-                    ForEach(ListModel.palette, id: \.self) { color in
-                        Button(color == list.color ? "● " + ListModel.colorName(color) : ListModel.colorName(color)) { model.setColor(color, list: id) }
-                    }
-                    Button(ListModel.palette.contains(list.color) ? "other…" : "● other…") { AnyColor.pick(list.color) { model.setColor($0, list: id) } }
-                    Divider()
-                    Button("every task in it this color") { model.listColorEverywhere(id) }
-                }
+                Menu("list color") { ListColorItems(model: model, list: list) }
             }
             if place == .inbox { Button("new sublist") { model.newProject(in: ListModel.inbox) } }
             if !model.filter.isEmpty { Button("save this filter as a list") { model.saveFilter() } }
