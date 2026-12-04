@@ -11,6 +11,7 @@ struct TaskRow: View {
     @Local private var targeted = false
 
     private var selected: Bool { model.selection.contains(task.id) }
+    @Environment(\.inOutline) private var inOutline
     private var editing: Bool { model.editing == task.id }
 
     var body: some View {
@@ -55,7 +56,8 @@ struct TaskRow: View {
         }
         .padding(.vertical, 7)
         .padding(.horizontal, 10)
-        .background(RoundedRectangle(cornerRadius: 7).fill(targeted ? Theme.selectionFocused : selected ? Theme.selection : hovering ? Theme.hover : .clear))
+        .background(RoundedRectangle(cornerRadius: 7).fill(targeted ? Theme.selectionFocused : selected ? Theme.selection : hovering ? Theme.hover : .clear)
+            .padding(.leading, inOutline ? 2 : 0).padding(.trailing, inOutline ? 3 : 0)) // else it all but touches the outline (6 from it each side)
         .modifier(SwipeOffset(swiping: model.swiping, id: task.id, inProgress: model.isInProgress(task), timed: timer != nil))
         .contentShape(Rectangle())
         .onHover { inside in

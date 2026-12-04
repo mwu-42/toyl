@@ -534,7 +534,8 @@ extension View {
     /// A sublist's run, outlined in its color (nothing without one): `top` down into its heading's
     /// room, set in by `leading`.
     func outlined(_ color: Color?, top: CGFloat, leading: CGFloat, trailing: CGFloat = -3) -> some View {
-        padding(.bottom, color != nil ? 4 : 0)
+        environment(\.inOutline, color != nil)
+            .padding(.bottom, color != nil ? 4 : 0)
             .background {
                 if let color {
                     RoundedRectangle(cornerRadius: 8).strokeBorder(color.opacity(0.45), lineWidth: 1)
@@ -544,8 +545,13 @@ extension View {
     }
 }
 
-extension TaskListView {
-
+/// Inside a sublist's outline: a row's hover and selection box is set in from it.
+private struct InOutline: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var inOutline: Bool {
+        get { self[InOutline.self] }
+        set { self[InOutline.self] = newValue }
+    }
 }
 
 extension AppModel {
