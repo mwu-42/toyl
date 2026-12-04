@@ -29,25 +29,18 @@ enum Theme {
 
     static let face = "Times New Roman"
 
-    static func font(_ size: CGFloat, bold: Bool = false, italic: Bool = false) -> Font {
-        var font = Font.custom(face, size: size)
-        if bold { font = font.weight(.bold) }
-        if italic { font = font.italic() }
-        return font
+    static func font(_ size: CGFloat, bold: Bool = false) -> Font {
+        bold ? Font.custom(face, size: size).weight(.bold) : Font.custom(face, size: size)
     }
 
-    static func nsFont(_ size: CGFloat, bold: Bool = false, italic: Bool = false) -> NSFont {
-        var traits: NSFontTraitMask = []
-        if bold { traits.insert(.boldFontMask) }
-        if italic { traits.insert(.italicFontMask) }
+    static func nsFont(_ size: CGFloat, bold: Bool = false) -> NSFont {
         let base = NSFont(name: face, size: size) ?? NSFont.systemFont(ofSize: size)
-        return traits.isEmpty ? base : NSFontManager.shared.font(withFamily: face, traits: traits, weight: bold ? 9 : 5, size: size) ?? base
+        return bold ? NSFontManager.shared.font(withFamily: face, traits: .boldFontMask, weight: 9, size: size) ?? base : base
     }
 
     static let body = font(16)
     static let small = font(13.5)
     static let meta = font(13.5)
-    static let heading = font(13.5)
     static let title = font(30, bold: true)
     static let sidebarItem = font(15.5)
 
@@ -80,7 +73,6 @@ struct PlainField: NSViewRepresentable {
     var onCommandSubmit: (() -> Void)?
     var onEscape: (() -> Void)?
     var onTab: (() -> Bool)?
-    var onBackTab: (() -> Bool)?
     var onUp: (() -> Bool)?
     var onDown: (() -> Bool)?
     var onBegin: (() -> Void)?
@@ -231,7 +223,6 @@ struct PlainField: NSViewRepresentable {
                 if let escape = parent.onEscape { escape() } else { control.window?.makeFirstResponder(nil) }
                 return true
             case #selector(NSResponder.insertTab(_:)): return parent.onTab?() ?? false
-            case #selector(NSResponder.insertBacktab(_:)): return parent.onBackTab?() ?? false
             case #selector(NSResponder.moveUp(_:)): return parent.onUp?() ?? false
             case #selector(NSResponder.moveDown(_:)): return parent.onDown?() ?? false
             default: return false
@@ -436,7 +427,6 @@ struct AnyColorButton: View {
 /// change it: late is said quietly, on the date alone.
 struct CheckCircle: View {
     let done: Bool
-    var late = false
     var size: CGFloat = 17
     /// The task's color (its own or its list's); gray without one.
     var ring: Color? = nil
@@ -522,10 +512,6 @@ struct Hairline: View {
     var body: some View { Rectangle().fill(Theme.rule).frame(height: 1) }
 }
 
-extension View {
-    /// The theme's face at a size, set on everything inside.
-    func times(_ size: CGFloat = 16, italic: Bool = false) -> some View { font(Theme.font(size, italic: italic)) }
-}
 
 /// A menu item that does what it's given.
 final class ActionItem: NSMenuItem {

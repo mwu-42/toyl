@@ -96,29 +96,24 @@ final class LinkPreviews: ObservableObject {
 /// A link as a card: icon, title, where it is. Click to open it.
 struct LinkCard: View {
     let url: URL
-    var compact = false
     @ObservedObject private var previews = LinkPreviews.shared
     @Local private var hovering = false
 
     var body: some View {
         let preview = previews.previews[url]
         Button { NSWorkspace.shared.open(url) } label: {
-            HStack(spacing: compact ? 6 : 10) {
-                LinkIcon(image: preview?.icon, size: compact ? 13 : 20)
-                if compact {
-                    Text(title(preview)).font(Theme.font(13)).foregroundStyle(Theme.secondary).lineLimit(1)
-                } else {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(title(preview)).font(Theme.font(14.5)).foregroundStyle(Theme.ink).lineLimit(2)
-                        Text(NoteLinks.place(url)).font(Theme.font(12)).foregroundStyle(Theme.faint).lineLimit(1)
-                    }
-                    Spacer(minLength: 4)
-                    Image(systemName: "arrow.up.right").font(.system(size: 9, weight: .medium)).foregroundStyle(Theme.faint)
+            HStack(spacing: 10) {
+                LinkIcon(image: preview?.icon, size: 20)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title(preview)).font(Theme.font(14.5)).foregroundStyle(Theme.ink).lineLimit(2)
+                    Text(NoteLinks.place(url)).font(Theme.font(12)).foregroundStyle(Theme.faint).lineLimit(1)
                 }
+                Spacer(minLength: 4)
+                Image(systemName: "arrow.up.right").font(.system(size: 9, weight: .medium)).foregroundStyle(Theme.faint)
             }
-            .padding(.horizontal, compact ? 7 : 10)
-            .padding(.vertical, compact ? 2 : 8)
-            .background(RoundedRectangle(cornerRadius: compact ? 6 : 9).fill(hovering ? Theme.selectionFocused : Theme.field))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: 9).fill(hovering ? Theme.selectionFocused : Theme.field))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

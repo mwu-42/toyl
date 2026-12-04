@@ -861,7 +861,7 @@ private struct TaskBlock: View {
         let selected = model.selection.contains(task.id)
         let circle: CGFloat = compact ? 9 : 11
         HStack(spacing: compact ? 3 : 5) {
-            CheckCircle(done: done, late: false, size: circle, ring: model.ring(task), fill: model.fill(task))
+            CheckCircle(done: done, size: circle, ring: model.ring(task), fill: model.fill(task))
                 .onTapGesture { model.complete([task.id]) }
             Text(model.display(task.title))
                 .font(Theme.font(compact ? 11 : 12.5))

@@ -694,7 +694,7 @@ struct SidebarDragPreview: View {
     }
 }
 
-/// Draggable, when it has a payload (tags don't).
+/// Draggable, when it has a payload (tags don't, nor headings that aren't a list's or sublist's).
 struct SidebarDrag: ViewModifier {
     let model: AppModel
     let payload: String?

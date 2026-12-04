@@ -446,7 +446,7 @@ struct TaskListView: View {
                             .padding(.horizontal, 12)
                             .padding(.top, 14)
                     }
-                    if let list = listShown {
+                    if let list = model.listShown {
                         Quiet(label: "new sublist", symbol: "plus", size: 13.5) { model.newProject(in: list) }
                             .padding(.horizontal, 12)
                             .padding(.top, 24)
@@ -546,10 +546,13 @@ extension View {
 
 extension TaskListView {
 
-    /// The list being looked at (for its "new project"), when it's one list grouped by project.
-    private var listShown: String? {
-        guard model.groupMode(model.place) == .project, model.filter.isEmpty else { return nil }
-        switch model.place {
+}
+
+extension AppModel {
+    /// The list being looked at, when it's one list grouped by sublist (for "new sublist").
+    var listShown: String? {
+        guard groupMode(place) == .project, filter.isEmpty else { return nil }
+        switch place {
         case .list(let id): return id
         case .inbox: return ListModel.inbox
         default: return nil
@@ -653,7 +656,7 @@ struct GroupHeading: View {
         .hover($hovering)
         .onTapGesture { if !renamingNow { add() } }
         .help(adds ? "click to add a task here" : "")
-        .modifier(HeadingDrag(model: model, payload: payload, title: group.title.map(model.display) ?? ""))
+        .modifier(SidebarDrag(model: model, payload: payload, name: group.title.map(model.display) ?? ""))
         .columnDrop(model, lit: $targeted, inset: 10, sideways: column, accepts: accepts,
                     reorders: { payload != nil && Drag.kind($0) == Drag.kind(payload) }, nests: nests) { items, spot in
             if spot == .into, let item = items.first, nest(item) { return true }
@@ -796,21 +799,6 @@ struct GroupHeading: View {
     }
 }
 
-/// A heading that can be dragged (a list's, a project's); others can't.
-struct HeadingDrag: ViewModifier {
-    let model: AppModel
-    let payload: String?
-    let title: String
-
-    func body(content: Content) -> some View {
-        if let payload {
-            content.toylDrag(model, payload) { SidebarDragPreview(text: title) }
-        } else {
-            content
-        }
-    }
-}
-
 /// A line under a heading, from its +: what's typed goes straight into that list (or section),
 /// read as quick add reads it. Return adds and stays for another; Return with nothing typed,
 /// Escape, or clicking away with nothing typed, closes it.
@@ -934,7 +922,7 @@ struct EventsStrip: View {
                             .font(Theme.font(13.5))
                             .foregroundStyle(Theme.secondary)
                             .frame(width: 92, alignment: .leading)
-                        Text(event.title.lowercased() == event.title ? event.title : event.title)
+                        Text(event.title)
                             .font(Theme.font(compact ? 14.5 : 15))
                             .foregroundStyle(over ? Theme.faint : Theme.ink)
                             .lineLimit(1)

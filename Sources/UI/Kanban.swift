@@ -25,7 +25,7 @@ struct KanbanBoard: View {
                             .id("column:" + column.head.id)
                             .transition(.opacity)
                     }
-                    if let list = listShown {
+                    if let list = model.listShown {
                         Quiet(label: "new sublist", symbol: "plus", size: 14) { model.newProject(in: list) }
                             .padding(.horizontal, 12)
                             .padding(.top, 6)
@@ -71,16 +71,6 @@ struct KanbanBoard: View {
             named.title = model.title(model.place)
         }
         return named
-    }
-
-    /// The list whose sublists are the columns, for a "new sublist" column at the end.
-    private var listShown: String? {
-        guard model.groupMode(model.place) == .project, model.filter.isEmpty else { return nil }
-        switch model.place {
-        case .list(let id): return id
-        case .inbox: return ListModel.inbox
-        default: return nil
-        }
     }
 }
 
