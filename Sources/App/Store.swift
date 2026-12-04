@@ -23,6 +23,8 @@ final class Store: ObservableObject {
     private var watcher: DispatchSourceFileSystemObject?
     private var soon: Timer?
     private var markdownSoon: Timer?
+    /// toyl.md's signature when last found as toyl wrote it: it isn't read again till that changes.
+    private var markdownMatched: [Int] = []
     private var poll: Timer?
 
     init(disk: Disk = Disk()) {
@@ -242,7 +244,9 @@ final class Store: ObservableObject {
         if watcher == nil { watch() }
         if disk.signature() != seen { reload() }
         // toyl.md edited: taken in once it's settled (an editor may write it in a few goes).
-        if pending == 0, markdownSoon == nil, Mirror.isEdited(folder: disk.folder) {
+        let markdown = Disk.signature(of: disk.folder.appendingPathComponent("toyl.md"))
+        if pending == 0, markdownSoon == nil, markdown != markdownMatched {
+            guard Mirror.isEdited(folder: disk.folder) else { markdownMatched = markdown; return }
             markdownSoon = Timer.scheduledTimer(withTimeInterval: 1.2, repeats: false) { [weak self] _ in
                 MainActor.assumeIsolated {
                     guard let self else { return }

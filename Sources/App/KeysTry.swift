@@ -342,6 +342,7 @@ enum KeysTry {
             sublistEditing()
             newThings()
             pasteNote()
+            markdownEdit()
             return finish()
         }
 
@@ -1467,6 +1468,21 @@ enum KeysTry {
             model.store.undoManager.undo()
             spin(0.3)
             check("…and the note is one undo step", model.snap.tasks.count == before)
+        }
+
+        /// toyl.md edited by hand is taken in (toyl reads it again only once it's changed).
+        func markdownEdit() {
+            let file = Paths.home.appendingPathComponent("toyl.md")
+            func read() -> String { (try? String(contentsOf: file, encoding: .utf8)) ?? "" }
+            var waited = 0
+            while !read().contains("buy milk"), waited < 20 { spin(0.25); waited += 1 }
+            spin(3.5) // a check or two finds it as toyl wrote it
+            guard read().contains("buy milk") else { return check("toyl.md edited by hand is taken in", false, "no buy milk in toyl.md") }
+            try? read().replacingOccurrences(of: "buy milk", with: "buy oat milk").write(to: file, atomically: true, encoding: .utf8)
+            waited = 0
+            let taken = { self.model.snap.tasks.contains { $0.title.contains("buy oat milk") } }
+            while !taken(), waited < 40 { spin(0.25); waited += 1 }
+            check("toyl.md edited by hand is taken in", taken(), model.snap.tasks.map(\.title).joined(separator: ", "))
         }
 
         func finish() -> Int32 {
