@@ -104,8 +104,6 @@ final class AppModel: ObservableObject {
     @Published private var groupings: [String: String]
     /// Each place as a list or a board (kanban), as last picked.
     @Published private var views: [String: String]
-    /// Steps the on-device model is coming up with, for the task with this id.
-    @Published var thinking: String?
     /// The last thing done, said at the top right for a moment, then faded out.
     @Published var banner: String? {
         didSet {
@@ -303,8 +301,9 @@ final class AppModel: ObservableObject {
             // while one runs): only a timer ringing. Countdowns tick in their own small views.
             timers.$ringing.dropFirst().sink { [weak self] _ in self?.objectWillChange.send() },
             calendar.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
-            mail.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
-            canvas.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
+            // Of mail and Canvas, only what they say is shown here (settings watches the rest itself).
+            mail.$said.removeDuplicates().dropFirst().sink { [weak self] _ in self?.objectWillChange.send() },
+            canvas.$said.removeDuplicates().dropFirst().sink { [weak self] _ in self?.objectWillChange.send() },
         ]
         if case .list(let id) = place, store.snap.list(id) == nil { place = .today }
         // Upcoming isn't a place in the window any more.
@@ -878,10 +877,8 @@ final class AppModel: ObservableObject {
     /// Breaks the task into a sublist (`subtasks` in the file) with Apple's on-device model.
     func breakDown(_ task: TaskModel) {
         guard OnDevice.isAvailable else { banner = "a sublist from apple intelligence needs it on"; return }
-        thinking = task.id
         Task { @MainActor in
             let steps = await OnDevice.steps(for: task.title, notes: task.notes)
-            thinking = nil
             guard !steps.isEmpty, let current = snap.task(task.id) else { banner = "couldn't make a sublist for that one"; return }
             var p = TaskPatch()
             p.subtasks = current.subtasks + steps.map { Subtask(title: $0) }
@@ -1052,10 +1049,6 @@ final class AppModel: ObservableObject {
         let to = Set(days.values)
         let when = to.count == 1 ? " to " + Format.day(to.first!, now: now) : ""
         banner = days.count == 1 ? "postponed" + when : "postponed \(days.count)" + when
-    }
-
-    func setAim(_ day: String?, for ids: [String]? = nil) {
-        store.update(ids ?? targets, "aim") { _ in var p = TaskPatch(); p.target = .some(day); return p }
     }
 
     func togglePin(_ ids: [String]? = nil) {
@@ -1666,11 +1659,6 @@ final class AppModel: ObservableObject {
         guard !name.isEmpty, var timer = snap.timers.first(where: { $0.id == id }) else { return }
         timer.label = name
         store.change("rename timer") { $0.putTimer(timer) }
-    }
-
-    func addSection(to list: String) {
-        let id = UID.make()
-        store.change("new section") { $0.addSection(to: list, name: "new section", id: id) }
     }
 
     @discardableResult

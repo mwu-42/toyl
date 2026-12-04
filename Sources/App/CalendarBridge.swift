@@ -135,7 +135,8 @@ final class CalendarBridge: ObservableObject {
 
     private func updateState() {
         if state == .signingIn { return }
-        state = GoogleAuth.client == nil ? .setUp : GoogleAuth.isConnected ? .connected : .signedOut
+        let now: State = GoogleAuth.client == nil ? .setUp : GoogleAuth.isConnected ? .connected : .signedOut
+        if state != now { state = now } // the window redraws on any assignment, the same or not
     }
 
     // MARK: - settings
@@ -237,9 +238,11 @@ final class CalendarBridge: ObservableObject {
                 if wantCalendars {
                     google = try await GoogleCalendarAPI.calendars()
                     lastCalendars = Date()
-                    calendars = google.map { CalInfo(id: $0.id, title: $0.name, color: $0.color, writable: $0.writable, primary: $0.primary,
+                    let fresh = google.map { CalInfo(id: $0.id, title: $0.name, color: $0.color, writable: $0.writable, primary: $0.primary,
                                                      shownInGoogle: $0.shownInGoogle, labels: $0.labels) }
-                    shownIds = Set(calendars.filter(isShown).map(\.id))
+                    if fresh != calendars { calendars = fresh }
+                    let shown = Set(calendars.filter(isShown).map(\.id))
+                    if shown != shownIds { shownIds = shown }
                 }
                 let (from, to) = Self.loadedRange()
                 var found: [GEvent] = []
@@ -270,7 +273,8 @@ final class CalendarBridge: ObservableObject {
                 updateState()
                 note = GoogleAuth.Failure.expired.description
             } catch {
-                note = "couldn't reach google calendar: \(error)"
+                let said = "couldn't reach google calendar: \(error)"
+                if note != said { note = said }
             }
         }
     }
@@ -312,9 +316,6 @@ final class CalendarBridge: ObservableObject {
         let from = Day.calendar.startOfDay(for: now).addingTimeInterval(-86400)
         return (from, from.addingTimeInterval(33 * 86400))
     }
-
-    /// The panel's looking at `day`: if it's outside what's loaded, a fortnight round it is fetched.
-    func want(_ day: String) { want(from: day, to: day) }
 
     /// The panel's looking at these days (a week, a month): if they're outside what's loaded,
     /// they're fetched, with a week either side.

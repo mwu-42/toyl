@@ -71,7 +71,7 @@ final class Store: ObservableObject {
             if pending == 0 { reload() }
             return
         }
-        trouble = nil
+        if trouble != nil { trouble = nil } // else every save redraws the window again
         if pending == 0, let saved = outcome.doc {
             seen = outcome.signature
             if !saved.isSame(as: doc) {
@@ -281,7 +281,7 @@ final class Store: ObservableObject {
                     }
                     guard let found = read.doc else { return }
                     self.seen = signature
-                    self.trouble = nil
+                    if self.trouble != nil { self.trouble = nil }
                     if !found.isSame(as: self.doc) {
                         self.doc = found
                         // What an agent, the command line or Oyl changed eases in.

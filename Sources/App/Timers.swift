@@ -7,8 +7,6 @@ import UserNotifications
 /// "check it off"), and Oyl's notch if Oyl's showing it (then Oyl does the ringing).
 @MainActor
 final class TimerEngine: ObservableObject {
-    /// Ticks each second while any timer's going, for what's shown.
-    @Published private(set) var now = Date()
     /// A countdown that's just finished, till it's seen to.
     @Published private(set) var ringing: TimerModel?
 
@@ -111,7 +109,6 @@ final class TimerEngine: ObservableObject {
     /// Rings any that have finished, sets the alarm for the next, and ticks while any's going.
     private func reschedule() {
         let now = Date()
-        self.now = now
         // One running till its task's deadline follows the task's day and time as they change.
         let moved = timers.compactMap { $0.following($0.taskId.flatMap(store.snap.task), at: now) }
         if !moved.isEmpty {
@@ -130,7 +127,7 @@ final class TimerEngine: ObservableObject {
         let going = timers.contains(where: \.isRunning)
         if going, ticker == nil {
             let ticker = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.tick() }
+                MainActor.assumeIsolated { self?.badge() }
             }
             ticker.tolerance = 0.1
             RunLoop.main.add(ticker, forMode: .common)
@@ -142,14 +139,9 @@ final class TimerEngine: ObservableObject {
         badge()
     }
 
-    private func tick() {
-        now = Date()
-        badge()
-    }
-
     /// The soonest countdown's minutes left on the Dock icon.
     private func badge() {
-        let soonest = timers.filter { $0.kind == .countdown && $0.isRunning }.map { $0.remaining(at: now) }.min()
+        let soonest = timers.filter { $0.kind == .countdown && $0.isRunning }.map { $0.remaining(at: Date()) }.min()
         let label = soonest.map { $0 >= 60 ? "\(Int(($0 / 60).rounded(.up)))m" : "\(Int($0.rounded(.up)))s" }
         if NSApp.dockTile.badgeLabel != label { NSApp.dockTile.badgeLabel = label }
     }
